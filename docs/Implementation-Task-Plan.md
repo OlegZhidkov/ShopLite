@@ -67,18 +67,34 @@ No dependencies or application code should be created during this phase. Only th
 
 ## Phase 2 – Database
 
-- Create the SQLite database layer using `node:sqlite`, with a 5-second busy timeout and foreign keys enabled.
-- Add schema migrations for all entities, including `categories`, the cart status lifecycle (`OPEN`, `CHECKING_OUT`, `CHECKED_OUT`), the partial unique index allowing at most one `OPEN` cart per customer, `categories.active`, unique `orders.order_number` and unique `orders.cart_id`.
-- Implement repositories (the only layer that executes SQL).
-- Implement deterministic seed data: 12 products, 3 categories, Customer A, Customer B and one CONFIRMED order owned by Customer B. Use fixed IDs, timestamps and password salts.
-- Create database snapshot tooling.
+- Create the SQLite database layer using `node:sqlite` (`server/src/db/`):
+  - Connection settings per Build Specification §5.1 (`STRICT` tables, `foreign_keys=ON`, `busy_timeout=5000`, `journal_mode=DELETE`, `synchronous=FULL`, `trusted_schema=OFF`).
+  - Refuse to open a missing database file or a database with an unexpected `user_version`.
+  - Synchronous-only transaction helper: TypeScript signature rejects Promise-returning callbacks; runtime Promise detection as a defensive check only; nested transactions refused.
+  - Local type-aware ESLint rule `shoplite/sync-transaction-callback`, applied to every `runInTransaction` call: the callback must be inline and non-async, and must not contain `await`, nested async functions, Promise-returning calls, `new Promise`, timers or microtask scheduling. Renaming the helper on import is disallowed so the rule cannot be bypassed. The rule has its own tests. Known limitation: it cannot detect async work hidden inside an external synchronous function.
+  - Asynchronous work remains allowed in services outside transactions.
+  - `server/src/repositories/` and `server/src/db/` contain no `async` functions or `await`.
+- Add schema migrations (`server/db/migrations/`, plain SQL, checksummed):
+  - All entities, including `categories.active`, the cart status lifecycle (`OPEN`, `CHECKING_OUT`, `CHECKED_OUT`) and `ux_carts_one_current_per_customer` (`UNIQUE (customer_id) WHERE status IN ('OPEN', 'CHECKING_OUT')`).
+  - `orders.order_number` unique, exactly `SL-` plus six digits (length check and GLOB), and `orders.cart_id` unique.
+  - Session token hashes only; card last four digits only.
+- Implement repositories (the only application layer that executes SQL). Repositories are synchronous and never open transactions.
+- Implement deterministic seed data (`server/db/seed/seed-data.ts`, in the ShopLite source project): the approved 12-product catalogue (Build Specification §6, including low-stock, out-of-stock and inactive products), 3 categories, Customer A, Customer B and Customer B's CONFIRMED order `SL-000001`. Use fixed IDs and timestamps. Stock values are post-order quantities; seeding the order does not adjust stock.
+- Seed passwords:
+  - Generate two strong fictional test passwords once, with a one-time command that is not stored in the repository and prints nothing.
+  - Store them as literal values in `server/db/seed/seed-passwords.ts` (separate from `seed-data.ts`, which imports it), with distinct, fixed salts per customer. Seed runs never generate new passwords. `seed-passwords.ts` is excluded from the candidate release with the rest of `server/db/`.
+  - Never print passwords in chat, terminal logs or test output.
+  - Write the evaluator's copy to `~/Projects/ShopLite-evaluator/credentials/seed-customers.md` (approved; the only evaluator path that may be created or modified).
+- Create database tools in `server/tools/db/` (migrate, seed, build snapshot, verify, restore). Tools require explicit paths. During Phase 2, snapshots are built only in temporary directories.
 - Create logical database verification:
   - Integrity and foreign key checks.
   - Schema hash.
   - Per-table row counts and canonical row hashes.
   - Seed invariants (for example: no sessions, only the seeded order, seeded stock levels, Customer B owns the seeded order).
+  - Consistency mode for any valid state (order totals, stock bounds, cart/order links, one current cart per customer).
   - File checksum recorded as a secondary signal only.
-- Add repository tests.
+- Add connection, transaction, migration, schema constraint, seed, snapshot/verify/restore and repository tests.
+- `server/db/` and `server/tools/` are outside `server/src/` and are never compiled into the release.
 
 **Approval gate:** Verify schema, seed and reset behavior.
 
@@ -154,6 +170,7 @@ The candidate release must not contain:
 - Test code.
 - Git metadata.
 - Source maps.
+- Migrations, seed data (including seed passwords) and database tools (`server/db/`, `server/tools/`).
 - The Build Specification or this task plan.
 
 **Approval gate:** Inspect the packaged release contents.

@@ -8,7 +8,7 @@
 | Version | Change |
 |---|---|
 | 1.0 | Initial approved functional scope. |
-| 1.1 | Resolved specification gaps: categories table, session timeouts, configurable Secure cookie, authenticated carts, cart quantity limits, cart-item addressing, card validation, cart checkout lifecycle, order numbers, ownership response, health endpoint, validation limits, search normalization, process model, bind address per environment and allowlist-based release packaging. Final clarifications: categories endpoint returns active categories with active products; `CHECKOUT_IN_PROGRESS` is the single error for carts being checked out; at most one `OPEN` cart per customer via a partial unique index; `CHECKED_OUT` carts are retained. |
+| 1.1 | Resolved specification gaps: categories table, session timeouts, configurable Secure cookie, authenticated carts, cart quantity limits, cart-item addressing, card validation, cart checkout lifecycle, order numbers, ownership response, health endpoint, validation limits, search normalization, process model, bind address per environment and allowlist-based release packaging. Final clarifications: categories endpoint returns active categories with active products; `CHECKOUT_IN_PROGRESS` is the single error for carts being checked out; at most one `OPEN` cart per customer via a partial unique index; `CHECKED_OUT` carts are retained. Phase 2 design decisions: partial unique index covers `OPEN` and `CHECKING_OUT`; exact order number format; STRICT tables; `journal_mode=DELETE`; session token hashes; card last four digits only; synchronous-only transactions; seed catalogue and credentials handling; migrations and database tools excluded from the candidate release. |
 
 ## 1. Purpose
 
@@ -99,7 +99,7 @@ Customers can:
 Rules:
 - All cart endpoints require authentication.
 - Each authenticated customer has at most one current cart:
-  - At most one `OPEN` cart per customer, enforced by a SQLite partial unique index.
+  - At most one current (`OPEN` or `CHECKING_OUT`) cart per customer, enforced by the SQLite partial unique index `ux_carts_one_current_per_customer`.
   - If the customer's current cart is `CHECKING_OUT`, cart requests and checkout requests return **409 CHECKOUT_IN_PROGRESS**; no additional cart is created.
   - `CHECKED_OUT` carts remain in the database. If the customer has no `OPEN` or `CHECKING_OUT` cart, the next cart access creates a new empty `OPEN` cart.
 - Cart persists across logout/login.
@@ -278,14 +278,27 @@ Use foreign keys and appropriate uniqueness constraints, including:
 - `customers.email_normalized` unique.
 - `categories.name` unique; `categories.active` boolean.
 - `products.category_id` → `categories.id`.
-- `products.name_normalized` (lowercase) for search.
+- `products.name` restricted to printable ASCII; `products.name_normalized` is a stored generated column (`lower(name)`) used for search.
 - `carts.status` constrained to `OPEN`, `CHECKING_OUT`, `CHECKED_OUT`.
-- At most one `OPEN` cart per customer, enforced by a partial unique index (`UNIQUE (customer_id) WHERE status = 'OPEN'`). `CHECKED_OUT` carts are retained.
-- `cart_items (cart_id, product_id)` unique.
+- At most one current cart per customer, enforced by the partial unique index `ux_carts_one_current_per_customer` (`UNIQUE (customer_id) WHERE status IN ('OPEN', 'CHECKING_OUT')`). `CHECKED_OUT` carts are retained.
+- `carts.checked_out_at` is set if and only if the cart is `CHECKED_OUT`.
+- `cart_items` has a single integer primary key (the cart-item ID used by the API) and `(cart_id, product_id)` unique.
 - `cart_items.quantity` constrained to 1–99.
-- `orders.order_number` unique.
+- `orders.order_number` unique and exactly `SL-` followed by six digits (enforced with `length(order_number) = 9` and `GLOB 'SL-[0-9][0-9][0-9][0-9][0-9][0-9]'`).
 - `orders.cart_id` unique.
 - `orders.status` constrained to `PENDING`, `CONFIRMED`, `CANCELLED`.
+- `order_items.line_total_cents` equals `unit_price_cents * quantity`.
+
+### 5.1 Storage and data protection rules
+
+- All tables are SQLite `STRICT` tables.
+- Connection settings: `foreign_keys=ON`, `busy_timeout=5000`, `journal_mode=DELETE`, `synchronous=FULL`, `trusted_schema=OFF`.
+- `PRAGMA user_version` records the schema version. The server refuses to open a database with a different schema version, and refuses to open a database file that does not exist.
+- The server never runs migrations or seeding.
+- Timestamps are ISO-8601 UTC text supplied by the application (injectable clock) or by the seed. SQLite time functions are not used for stored values.
+- Sessions store only the SHA-256 hash of the session token. The raw token exists only in the cookie.
+- Orders store only the last four digits of the card number. Full card numbers are never stored or logged.
+- Passwords are stored as `scrypt$N$r$p$<salt>$<hash>`.
 
 ## 6. Initial Test Data
 
@@ -300,7 +313,44 @@ Seed:
 
 Use deterministic IDs, fixed timestamps and fixed password salts so the seeded database is reproducible.
 
-Seed customer credentials are stored outside this document and provided to candidates through the candidate materials.
+Seed catalogue (approved). Categories: 1 Electronics, 2 Home & Kitchen, 3 Books (all active).
+
+| ID | Category | Product | Price | Stock (post-order) | Active |
+|---|---|---|---|---|---|
+| 1 | Electronics | Wireless Mouse | $24.99 | 50 | Yes |
+| 2 | Electronics | Mechanical Keyboard | $89.99 | 20 | Yes |
+| 3 | Electronics | USB-C Charger 65W | $34.50 | 3 (low stock) | Yes |
+| 4 | Electronics | Noise-Cancelling Headphones | $199.00 | 10 | Yes |
+| 5 | Home & Kitchen | Ceramic Coffee Mug | $12.50 | 100 | Yes |
+| 6 | Home & Kitchen | French Press | $32.00 | 15 | Yes |
+| 7 | Home & Kitchen | Chef's Knife | $59.99 | 8 | Yes |
+| 8 | Home & Kitchen | Bamboo Cutting Board | $22.75 | 0 (out of stock) | Yes |
+| 9 | Books | Testing in Practice | $39.99 | 25 | Yes |
+| 10 | Books | Exploratory Testing Field Guide | $27.00 | 12 | Yes |
+| 11 | Books | SQL for Testers | $31.49 | 30 | Yes |
+| 12 | Books | Legacy Systems Handbook | $44.00 | 5 | No |
+
+Customers: 1 = Customer A, 2 = Customer B (fictional names, `.test` email addresses).
+
+Customer B's seeded order:
+
+- Cart 1 belongs to Customer B and is `CHECKED_OUT`.
+- Order 1, `SL-000001`, `CONFIRMED`: 2 × Ceramic Coffee Mug ($25.00) and 1 × SQL for Testers ($31.49), total $56.49.
+
+**Stock values are post-order quantities.** The stock column is the stock remaining after `SL-000001`. In particular, Ceramic Coffee Mug (100) and SQL for Testers (30) already exclude the items in that order. Seeding the order never adjusts stock.
+
+Initial state also includes: no sessions, no `OPEN` or `CHECKING_OUT` carts and no orders for Customer A.
+
+The exact values are defined in `server/db/seed/seed-data.ts`.
+
+Seed customer passwords:
+
+- Two strong, fictional test passwords, generated once during implementation and stored as literal values in `server/db/seed/seed-passwords.ts`, a separate file imported by the seed data. They are never regenerated by later seed runs.
+- `seed-passwords.ts` is kept separate from `seed-data.ts` so the seed data can be reviewed and edited without displaying the passwords. Its contents are never displayed in terminal output, responses, test reports or logs.
+- Each customer has a distinct, fixed password salt, so the stored hashes are reproducible.
+- Passwords are never printed in chat, terminal logs or test output.
+- The seed data is in the ShopLite source project (`server/db/seed/`), which is not candidate-accessible, and is excluded from the candidate release allowlist.
+- The evaluator's copy for candidate materials is kept outside the ShopLite project, in `~/Projects/ShopLite-evaluator/credentials/seed-customers.md`.
 
 The evaluator controls the database reset process.
 
@@ -318,7 +368,16 @@ Only the repository layer may execute SQL queries.
 
 Use parameterized SQL statements.
 
-Synchronous SQLite transactions must be short and must never span an `await`.
+Synchronous SQLite transactions must be short and must never span an `await`:
+
+- Transactions are opened only through the transaction helper, never by repositories.
+- Transaction callbacks are synchronous by design. The helper's TypeScript signature rejects callbacks that return a Promise. This is the primary safeguard.
+- A targeted, type-aware ESLint rule checks every callback passed to the transaction helper: it must be an inline, non-async function, and it must not contain `await`, nested async functions, Promise-returning calls, `new Promise`, or timer and microtask scheduling.
+- Known limitation: the lint rule cannot detect asynchronous work hidden inside an external synchronous function called from the callback (for example, a synchronous helper defined elsewhere that schedules a timer). Synchronous repositories, the runtime check and code review cover this case.
+- Services may perform asynchronous work (such as simulated payment) outside transactions. Asynchronous operations are not banned in the service layer in general.
+- Repositories are synchronous; they contain no `async` functions and no `await`.
+- The helper also detects a Promise-like return value at runtime as a defensive check. This check cannot cancel asynchronous work that has already started, so it is a last line of defense, not the primary control.
+- Migrations, seeding and database tools run outside the application layers. They also use parameterized SQL.
 
 The frontend must not determine authoritative prices, inventory or order totals.
 
@@ -358,6 +417,7 @@ Rules:
 
 - The candidate release is assembled from an **explicit allowlist** of build outputs. The repository is never copied wholesale and then pruned.
 - The candidate release contains only: the production server runtime, the production frontend build, required production dependencies and the candidate API documentation.
+- Migrations, seed data, database tools, snapshots and manifests are never part of the candidate release.
 - Candidate API documentation is a separate document written for candidates. It must not reveal the existence, nature or count of seeded defects.
 - Automated keyword scanning of candidate materials may be used as an additional check only; it is not a security control on its own. Release contents are verified against the allowlist and reviewed by the evaluator.
 
