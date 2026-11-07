@@ -1,10 +1,17 @@
 import type { DatabaseSync } from 'node:sqlite';
 import express, { type Express } from 'express';
+import { authController } from './controllers/auth-controller.ts';
 import type { Clock } from './lib/clock.ts';
 import type { Logger } from './lib/logger.ts';
 import { createErrorHandler } from './middleware/error-handler.ts';
 import { notFoundHandler } from './middleware/not-found.ts';
+import { requireAuth } from './middleware/require-auth.ts';
+import { CustomerRepository } from './repositories/customer-repository.ts';
+import { SessionRepository } from './repositories/session-repository.ts';
+import { authRouter } from './routes/auth.ts';
 import { healthRouter } from './routes/health.ts';
+import { AuthService } from './services/auth-service.ts';
+import { SessionService } from './services/session-service.ts';
 
 /** Everything the app needs, injected so tests can control it (Build Specification §7.1). */
 export interface AppDeps {
@@ -18,19 +25,27 @@ export interface AppDeps {
 /**
  * Builds the Express application without binding a port, so tests can use it
  * directly with Supertest. Only explicitly registered routes are reachable.
+ * Bodies are parsed per route, after authentication (§4.1).
  */
 export function createApp(deps: AppDeps): Express {
-  const app = express();
+  const { db, clock, logger, cookieSecure } = deps;
 
+  const customers = new CustomerRepository(db);
+  const sessions = new SessionService(new SessionRepository(db), clock);
+  const auth = requireAuth(sessions, cookieSecure);
+
+  const app = express();
   app.disable('x-powered-by');
-  app.use(express.json({ limit: '16kb' }));
 
   const api = express.Router();
   api.use(healthRouter());
+  api.use(
+    authRouter(authController({ auth: new AuthService(customers, clock), sessions, customers, cookieSecure }), auth),
+  );
   app.use('/api/v1', api);
 
   app.use(notFoundHandler);
-  app.use(createErrorHandler(deps.logger));
+  app.use(createErrorHandler(logger));
 
   return app;
 }

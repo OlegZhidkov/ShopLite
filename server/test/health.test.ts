@@ -50,17 +50,14 @@ describe('unregistered routes', () => {
   );
 });
 
-describe('malformed request bodies', () => {
-  it('returns 400 VALIDATION_ERROR without internal details', async () => {
+describe('endpoints without a request body', () => {
+  it('do not parse bodies: a malformed JSON body to an unregistered POST route still gets 404', async () => {
     const res = await request(createApp())
       .post('/api/v1/health')
       .set('Content-Type', 'application/json')
       .send('{"broken":');
 
-    expect(res.status).toBe(400);
-    expect(res.body).toEqual({
-      error: { code: 'VALIDATION_ERROR', message: 'Request body is not valid JSON.' },
-    });
-    expect(res.text).not.toMatch(/at\s|node_modules|\/Users\//);
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: { code: 'NOT_FOUND', message: 'Resource not found.' } });
   });
 });

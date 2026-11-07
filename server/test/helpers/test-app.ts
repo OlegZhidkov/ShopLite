@@ -68,3 +68,14 @@ export function createTestApp(options: TestAppOptions = {}): TestApp {
     },
   };
 }
+
+/** Typed view of a Supertest response body (Supertest types it as `any`). */
+// eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters -- deliberate cast helper for test assertions
+export function bodyOf<T = Record<string, unknown>>(res: { body: unknown }): T {
+  return res.body as T;
+}
+
+/** The `error.code` of a standard error response, or undefined. */
+export function errorCode(res: { body: unknown }): string | undefined {
+  return bodyOf<{ error?: { code?: string } }>(res).error?.code;
+}
