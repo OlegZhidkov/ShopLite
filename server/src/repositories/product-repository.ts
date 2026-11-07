@@ -4,8 +4,14 @@ import type { Product } from '../domain/types.ts';
 
 const PRODUCT_COLUMNS = `
   p.id, p.category_id, c.name AS category_name, p.name, p.description,
-  p.price_cents, p.stock, p.active
+  p.price_cents, p.stock, p.active, c.active AS category_active
 `;
+
+/**
+ * Product availability rule: a product is available only when the product
+ * AND its category are both active. Unavailable products stay in the database.
+ */
+const AVAILABLE = 'p.active = 1 AND c.active = 1';
 
 function toProduct(row: Row): Product {
   return {
@@ -17,6 +23,7 @@ function toProduct(row: Row): Product {
     priceCents: num(row, 'price_cents'),
     stock: num(row, 'stock'),
     active: bool(row, 'active'),
+    categoryActive: bool(row, 'category_active'),
   };
 }
 
@@ -41,7 +48,7 @@ export class ProductRepository {
     this.#list = db.prepare(`
       SELECT ${PRODUCT_COLUMNS}
       FROM products p JOIN categories c ON c.id = p.category_id
-      WHERE p.active = 1
+      WHERE ${AVAILABLE}
         AND (:pattern IS NULL OR p.name_normalized LIKE :pattern ESCAPE '\\')
         AND (:categoryId IS NULL OR p.category_id = :categoryId)
       ORDER BY p.id
@@ -49,7 +56,7 @@ export class ProductRepository {
     this.#findActiveById = db.prepare(`
       SELECT ${PRODUCT_COLUMNS}
       FROM products p JOIN categories c ON c.id = p.category_id
-      WHERE p.id = :id AND p.active = 1
+      WHERE p.id = :id AND ${AVAILABLE}
     `);
     this.#findById = db.prepare(`
       SELECT ${PRODUCT_COLUMNS}
@@ -60,10 +67,11 @@ export class ProductRepository {
       UPDATE products
       SET stock = stock - :quantity, updated_at = :now
       WHERE id = :id AND active = 1 AND stock >= :quantity
+        AND EXISTS (SELECT 1 FROM categories c WHERE c.id = products.category_id AND c.active = 1)
     `);
   }
 
-  /** Active products only, optionally filtered by name search and/or category. */
+  /** Available products only, optionally filtered by name search and/or category. */
   list(filter: ProductListFilter = {}): Product[] {
     return this.#list
       .all({
@@ -73,12 +81,13 @@ export class ProductRepository {
       .map(toProduct);
   }
 
+  /** The product only if it is available (product and category both active). */
   findActiveById(id: number): Product | undefined {
     const row = this.#findActiveById.get({ id });
     return row === undefined ? undefined : toProduct(row);
   }
 
-  /** Any product regardless of active status (used to re-check at checkout). */
+  /** Any product regardless of product or category status (used to re-check at checkout). */
   findById(id: number): Product | undefined {
     const row = this.#findById.get({ id });
     return row === undefined ? undefined : toProduct(row);
@@ -86,7 +95,8 @@ export class ProductRepository {
 
   /**
    * Conditionally decrements stock. Returns false (and changes nothing) if the
-   * product is inactive, missing or has insufficient stock.
+   * product is missing, unavailable (product or category inactive) or has
+   * insufficient stock.
    */
   decrementStock(id: number, quantity: number, now: string): boolean {
     return this.#decrementStock.run({ id, quantity, now }).changes === 1;

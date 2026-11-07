@@ -19,7 +19,10 @@ export interface Product {
   readonly description: string;
   readonly priceCents: number;
   readonly stock: number;
+  /** The product's own active flag. */
   readonly active: boolean;
+  /** The product's category's active flag. Available = active && categoryActive. */
+  readonly categoryActive: boolean;
 }
 
 export interface CustomerRecord {
@@ -66,6 +69,8 @@ export interface CartItemWithProduct extends CartItem {
   readonly unitPriceCents: number;
   readonly productStock: number;
   readonly productActive: boolean;
+  /** Active flag of the product's category. Available = productActive && categoryActive. */
+  readonly categoryActive: boolean;
 }
 
 export interface ShippingDetails {

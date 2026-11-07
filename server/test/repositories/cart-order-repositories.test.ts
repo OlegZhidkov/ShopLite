@@ -109,8 +109,19 @@ describe('CartRepository: items', () => {
     carts.addOrIncrementItem(cartId, 8, 1, T0);
 
     expect(carts.listItems(cartId)).toMatchObject([
-      { productId: 5, productName: 'Ceramic Coffee Mug', unitPriceCents: 1250, quantity: 2, productStock: 100, productActive: true },
-      { productId: 8, productName: 'Bamboo Cutting Board', unitPriceCents: 2275, quantity: 1, productStock: 0, productActive: true },
+      { productId: 5, productName: 'Ceramic Coffee Mug', unitPriceCents: 1250, quantity: 2, productStock: 100, productActive: true, categoryActive: true },
+      { productId: 8, productName: 'Bamboo Cutting Board', unitPriceCents: 2275, quantity: 1, productStock: 0, productActive: true, categoryActive: true },
+    ]);
+  });
+
+  it('reports product and category active status separately', () => {
+    carts.addOrIncrementItem(cartId, 5, 1, T0);
+    carts.addOrIncrementItem(cartId, 12, 1, T0);
+    db.exec('UPDATE categories SET active = 0 WHERE id = 2');
+
+    expect(carts.listItems(cartId)).toMatchObject([
+      { productId: 5, productActive: true, categoryActive: false },
+      { productId: 12, productActive: false, categoryActive: true },
     ]);
   });
 
@@ -208,6 +219,16 @@ describe('OrderRepository', () => {
 
       expect(order).toMatchObject({ orderNumber: 'SL-000001', customerId: SEED_CUSTOMER_B_ID, totalCents: 5649 });
       expect(order?.items).toHaveLength(2);
+    });
+
+    it('the seeded order stays readable after its products and categories become unavailable', () => {
+      db.exec('UPDATE products SET active = 0 WHERE id IN (5, 11)');
+      db.exec('UPDATE categories SET active = 0 WHERE id IN (2, 3)');
+
+      const order = orders.findByIdForCustomer(1, SEED_CUSTOMER_B_ID);
+      expect(order).toMatchObject({ orderNumber: 'SL-000001', totalCents: 5649 });
+      expect(order?.items.map((item) => item.productName)).toEqual(['Ceramic Coffee Mug', 'SQL for Testers']);
+      expect(orders.listForCustomer(SEED_CUSTOMER_B_ID)).toHaveLength(1);
     });
 
     it('Customer A cannot access the seeded order', () => {

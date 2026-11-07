@@ -91,6 +91,52 @@ describe('ProductRepository lookups and stock', () => {
   });
 });
 
+describe('ProductRepository availability (product active AND category active)', () => {
+  // Product 5 "Ceramic Coffee Mug" belongs to category 2 "Home & Kitchen".
+  const PRODUCT_ID = 5;
+  const CATEGORY_ID = 2;
+
+  it.each([
+    { productActive: 1, categoryActive: 1, available: true },
+    { productActive: 0, categoryActive: 1, available: false },
+    { productActive: 1, categoryActive: 0, available: false },
+    { productActive: 0, categoryActive: 0, available: false },
+  ])('product active=$productActive, category active=$categoryActive -> available=$available', ({ productActive, categoryActive, available }) => {
+    db.prepare('UPDATE products SET active = ? WHERE id = ?').run(productActive, PRODUCT_ID);
+    db.prepare('UPDATE categories SET active = ? WHERE id = ?').run(categoryActive, CATEGORY_ID);
+    const listed = (list: { id: number }[]): boolean => list.some((product) => product.id === PRODUCT_ID);
+
+    expect(listed(products.list())).toBe(available);
+    expect(listed(products.list({ search: 'mug' }))).toBe(available);
+    expect(listed(products.list({ categoryId: CATEGORY_ID }))).toBe(available);
+    expect(products.findActiveById(PRODUCT_ID) !== undefined).toBe(available);
+    expect(products.decrementStock(PRODUCT_ID, 1, T0)).toBe(available);
+    expect(scalar(db, 'SELECT stock FROM products WHERE id = ?', PRODUCT_ID)).toBe(available ? 99 : 100);
+  });
+
+  it('hides every product of an inactive category from listings, search and filters', () => {
+    db.exec('UPDATE categories SET active = 0 WHERE id = 2');
+
+    expect(products.list().some((product) => product.categoryId === 2)).toBe(false);
+    expect(products.list()).toHaveLength(7);
+    expect(products.list({ categoryId: 2 })).toEqual([]);
+    expect(products.list({ search: 'cutting' })).toEqual([]);
+  });
+
+  it('findById still returns the product and reports both flags', () => {
+    db.exec('UPDATE categories SET active = 0 WHERE id = 2');
+
+    expect(products.findById(PRODUCT_ID)).toMatchObject({ id: PRODUCT_ID, active: true, categoryActive: false });
+    expect(products.findById(1)).toMatchObject({ active: true, categoryActive: true });
+  });
+
+  it('hiding a category does not delete its products', () => {
+    db.exec('UPDATE categories SET active = 0 WHERE id = 2');
+
+    expect(scalar(db, 'SELECT count(*) FROM products WHERE category_id = 2')).toBe(4);
+  });
+});
+
 describe('CategoryRepository', () => {
   it('lists active categories with active products', () => {
     expect(categories.listActiveWithActiveProducts()).toEqual([

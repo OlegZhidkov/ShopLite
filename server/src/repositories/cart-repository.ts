@@ -66,8 +66,11 @@ export class CartRepository {
     this.#listItems = db.prepare(`
       SELECT ci.id, ci.cart_id, ci.product_id, ci.quantity, ci.created_at, ci.updated_at,
              p.name AS product_name, p.price_cents AS unit_price_cents,
-             p.stock AS product_stock, p.active AS product_active
-      FROM cart_items ci JOIN products p ON p.id = ci.product_id
+             p.stock AS product_stock, p.active AS product_active,
+             c.active AS category_active
+      FROM cart_items ci
+        JOIN products p ON p.id = ci.product_id
+        JOIN categories c ON c.id = p.category_id
       WHERE ci.cart_id = :cartId
       ORDER BY ci.id
     `);
@@ -127,6 +130,7 @@ export class CartRepository {
       unitPriceCents: num(row, 'unit_price_cents'),
       productStock: num(row, 'product_stock'),
       productActive: bool(row, 'product_active'),
+      categoryActive: bool(row, 'category_active'),
     }));
   }
 

@@ -1,6 +1,6 @@
 # ShopLite – Build Specification
 
-**Version:** 1.1  
+**Version:** 1.2  
 **Status:** Approved functional scope; implementation pending
 
 ## Change log
@@ -9,6 +9,7 @@
 |---|---|
 | 1.0 | Initial approved functional scope. |
 | 1.1 | Resolved specification gaps: categories table, session timeouts, configurable Secure cookie, authenticated carts, cart quantity limits, cart-item addressing, card validation, cart checkout lifecycle, order numbers, ownership response, health endpoint, validation limits, search normalization, process model, bind address per environment and allowlist-based release packaging. Final clarifications: categories endpoint returns active categories with active products; `CHECKOUT_IN_PROGRESS` is the single error for carts being checked out; at most one `OPEN` cart per customer via a partial unique index; `CHECKED_OUT` carts are retained. Phase 2 design decisions: partial unique index covers `OPEN` and `CHECKING_OUT`; exact order number format; STRICT tables; `journal_mode=DELETE`; session token hashes; card last four digits only; synchronous-only transactions; seed catalogue and credentials handling; migrations and database tools excluded from the candidate release. |
+| 1.2 | Product availability rule (§3.2.1): a product is available only when both the product and its category are active. Applies to listings, product detail, search, category filters, adding to the cart and checkout. Unavailable products remain in the database, and historical order items remain readable. |
 
 ## 1. Purpose
 
@@ -85,8 +86,21 @@ Customers can:
 
 Rules:
 - Search is case-insensitive, implemented as a match against a normalized lowercase product name.
-- Only active products appear in the catalogue.
-- Inactive products cannot be purchased.
+- Only available products appear in the catalogue (see §3.2.1).
+- Unavailable products cannot be purchased.
+
+#### 3.2.1 Product availability rule
+
+A product is **available** only when **both** `products.active = 1` **and** its category's `categories.active = 1`. This is the single definition of availability across the application:
+
+- `GET /api/v1/products` returns only available products.
+- Search and category filtering apply the same rule. An inactive category does not expose its products through search or filters.
+- `GET /api/v1/products/:id` returns **404** if the product does not exist, is inactive, or belongs to an inactive category.
+- `GET /api/v1/categories` returns only active categories that contain at least one active product.
+- Adding an unavailable product to the cart is rejected with **404** (§3.3).
+- Checkout rechecks availability and rejects unavailable products with **409 PRODUCT_UNAVAILABLE** (§3.4.1). Knowing a product ID never makes an unavailable product purchasable.
+
+Hiding a product is not deleting it. Unavailable products and inactive categories remain in the database, and historical order items that reference them remain readable by the order owner.
 
 ### 3.3 Shopping cart
 
@@ -107,7 +121,7 @@ Rules:
 - Updating quantity replaces the existing quantity.
 - Quantity must be an integer from 1 to 99.
 - Cart quantities may exceed current stock; stock is validated during checkout.
-- Adding an inactive or non-existent product is rejected with **404**.
+- Adding an unavailable (§3.2.1) or non-existent product is rejected with **404**.
 - `PATCH` and `DELETE /api/v1/cart/items/:id` address the **cart-item ID**, scoped to the authenticated customer's cart. A cart-item ID that is not in the customer's cart returns **404**.
 - A cart in `CHECKING_OUT` state cannot be modified; modification attempts return **409 CHECKOUT_IN_PROGRESS**.
 - Totals use current product prices.
@@ -140,7 +154,7 @@ Any other card number is rejected with **400 VALIDATION_ERROR** before any payme
 Rules:
 - Empty carts cannot be checked out.
 - Only authenticated customers can check out.
-- Inactive products cannot be purchased (rechecked at checkout).
+- Unavailable products (§3.2.1) cannot be purchased (rechecked at checkout).
 - Insufficient stock prevents checkout with **409 INSUFFICIENT_STOCK**.
 - Successful payment creates an order.
 - Successful checkout decrements inventory.
@@ -162,7 +176,7 @@ Checkout progress is tracked on the **cart**, not on the order. Cart states:
 Checkout sequence:
 
 1. **Validate** the request body (Zod). Invalid input returns 400 without changing state.
-2. **Reserve (short atomic transaction):** in a single synchronous SQLite transaction, transition the customer's cart from `OPEN` to `CHECKING_OUT` with a conditional update. If the customer's current cart is `CHECKING_OUT`, or the conditional update changes no row, return **409 CHECKOUT_IN_PROGRESS**. In the same transaction, verify the cart is not empty (**409 CART_EMPTY**), all products are active (**409 PRODUCT_UNAVAILABLE**) and stock is sufficient (**409 INSUFFICIENT_STOCK**); if any check fails, the transaction leaves the cart `OPEN`.
+2. **Reserve (short atomic transaction):** in a single synchronous SQLite transaction, transition the customer's cart from `OPEN` to `CHECKING_OUT` with a conditional update. If the customer's current cart is `CHECKING_OUT`, or the conditional update changes no row, return **409 CHECKOUT_IN_PROGRESS**. In the same transaction, verify the cart is not empty (**409 CART_EMPTY**), all products are available per §3.2.1 (**409 PRODUCT_UNAVAILABLE**) and stock is sufficient (**409 INSUFFICIENT_STOCK**); if any check fails, the transaction leaves the cart `OPEN`.
 3. **Simulated payment (asynchronous):** call the simulated payment provider. **No SQLite transaction may be open across this or any other `await`.**
 4. **Finalize (short atomic transaction):**
    - On **success:** re-verify active status and stock, create the order and order items (capturing product name and price), decrement stock, and set the cart to `CHECKED_OUT`. If re-verification fails, set the cart back to `OPEN` and return 409.
@@ -442,7 +456,7 @@ The clean baseline must demonstrate:
 3. Logout invalidates the session.
 4. Sessions expire after the idle timeout and the absolute limit (verified with an injected clock).
 5. Product search and category filters work individually and together.
-6. Inactive products cannot be added to the cart or purchased.
+6. Unavailable products (inactive, or in an inactive category) are hidden from listings, search, filters and product detail, and cannot be added to the cart or purchased; historical orders containing them remain readable.
 7. Cart quantities and totals are correct, and quantities outside 1–99 are rejected.
 8. Cart persists across logout/login.
 9. Checkout validates stock.
