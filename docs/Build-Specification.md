@@ -1,6 +1,6 @@
 # ShopLite – Build Specification
 
-**Version:** 1.2  
+**Version:** 1.3  
 **Status:** Approved functional scope; implementation pending
 
 ## Change log
@@ -10,6 +10,7 @@
 | 1.0 | Initial approved functional scope. |
 | 1.1 | Resolved specification gaps: categories table, session timeouts, configurable Secure cookie, authenticated carts, cart quantity limits, cart-item addressing, card validation, cart checkout lifecycle, order numbers, ownership response, health endpoint, validation limits, search normalization, process model, bind address per environment and allowlist-based release packaging. Final clarifications: categories endpoint returns active categories with active products; `CHECKOUT_IN_PROGRESS` is the single error for carts being checked out; at most one `OPEN` cart per customer via a partial unique index; `CHECKED_OUT` carts are retained. Phase 2 design decisions: partial unique index covers `OPEN` and `CHECKING_OUT`; exact order number format; STRICT tables; `journal_mode=DELETE`; session token hashes; card last four digits only; synchronous-only transactions; seed catalogue and credentials handling; migrations and database tools excluded from the candidate release. |
 | 1.2 | Product availability rule (§3.2.1): a product is available only when both the product and its category are active. Applies to listings, product detail, search, category filters, adding to the cart and checkout. Unavailable products remain in the database, and historical order items remain readable. |
+| 1.3 | Phase 3 pre-implementation clarifications: API request conventions and response contracts (§4.1–§4.3), session cookie name and attributes, registration starts a session, approved country list, checkout failure handling and recovery (§3.4.3), single database connection per server process, test database initialization (§7.1). |
 
 ## 1. Purpose
 
@@ -54,9 +55,11 @@ Rules:
 - Password must contain at least eight characters.
 - Passwords must be hashed using `crypto.scrypt`.
 - Authentication uses server-side sessions stored in SQLite.
-- The browser receives an opaque session cookie.
-- Cookie must be HTTP-only and SameSite=Lax.
-- The cookie `Secure` attribute is configurable: disabled for local HTTP, enabled for HTTPS.
+- The browser receives an opaque session cookie named `shoplite_session`.
+- Cookie must be HTTP-only and SameSite=Lax, with `Path=/`. It has no `Max-Age` or `Expires`; expiry is enforced by the server.
+- The cookie `Secure` attribute is configurable (`SHOPLITE_COOKIE_SECURE`): disabled for local HTTP, enabled for HTTPS.
+- Successful registration and successful login each create a new session and set the cookie. If the request already carries a valid session, that session is deleted first.
+- Each authenticated request refreshes the idle timeout: the new idle expiry is the earlier of (now + 30 minutes) and the absolute expiry. A session is expired when the current time is at or after either expiry; an expired session is deleted and the request is treated as unauthenticated.
 - Sessions expire after **30 minutes of inactivity** (idle timeout) or **8 hours after creation** (absolute limit), whichever comes first.
 - The clock used for session expiry must be injectable so tests can control time.
 - Logout must invalidate the server-side session.
@@ -137,8 +140,25 @@ Checkout collects:
 | Address | 1–200 characters |
 | City | 1–100 characters |
 | Postal code | 2–16 characters; letters, digits, spaces and hyphens only |
-| Country | One value from a predefined country list |
+| Country | One value from the approved country list below (ISO 3166-1 alpha-2 code) |
 | Card number | One of the predefined test cards |
+
+Approved country list:
+
+| Code | Country |
+|---|---|
+| AU | Australia |
+| CA | Canada |
+| DE | Germany |
+| ES | Spain |
+| FR | France |
+| GB | United Kingdom |
+| IE | Ireland |
+| IT | Italy |
+| NL | Netherlands |
+| US | United States |
+
+The API accepts only these codes, in upper case. The frontend uses the same list.
 
 Payment is simulated. No real payment provider is used.
 
@@ -181,7 +201,7 @@ Checkout sequence:
 4. **Finalize (short atomic transaction):**
    - On **success:** re-verify active status and stock, create the order and order items (capturing product name and price), decrement stock, and set the cart to `CHECKED_OUT`. If re-verification fails, set the cart back to `OPEN` and return 409.
    - On **decline:** set the cart back to `OPEN` and return **402 PAYMENT_DECLINED**. Do not create an order, decrement inventory or change cart items.
-5. **Recovery:** on server startup, any cart left in `CHECKING_OUT` is returned to `OPEN`.
+5. **Recovery:** on server startup, any cart left in `CHECKING_OUT` is returned to `OPEN` (see §3.4.3).
 
 Defense in depth: `orders.cart_id` is unique, so at most one order can exist per cart.
 
@@ -190,6 +210,33 @@ Defense in depth: `orders.cart_id` is unique, so at most one order can exist per
 - The payment provider is an injectable component behind an interface.
 - Its processing delay is configurable by the evaluator through server configuration at startup. It is not adjustable through any HTTP endpoint.
 - Automated tests may inject a controllable provider (for example, one that waits for a test-controlled signal) to run concurrent checkout scenarios deterministically.
+
+#### 3.4.3 Checkout failure handling and recovery
+
+A reserved cart is always returned to `OPEN` unless an order was created for it. Releasing a cart is a conditional update (`CHECKING_OUT` → `OPEN`) in its own short transaction. It never changes cart items, stock or orders.
+
+| Situation after the cart is reserved | Cart | Order / stock | Response |
+|---|---|---|---|
+| Payment declined | Released to `OPEN` | Unchanged | 402 PAYMENT_DECLINED |
+| Payment succeeded; finalize re-check finds an unavailable product | Released to `OPEN` | Unchanged | 409 PRODUCT_UNAVAILABLE |
+| Payment succeeded; finalize re-check finds insufficient stock | Released to `OPEN` | Unchanged | 409 INSUFFICIENT_STOCK |
+| Payment provider throws or rejects | Released to `OPEN` | Unchanged | 500 INTERNAL_ERROR |
+| Finalize transaction fails unexpectedly (rolled back) | Released to `OPEN` | Unchanged | 500 INTERNAL_ERROR |
+| Releasing the cart itself fails | Stays `CHECKING_OUT` until the next startup recovery | Unchanged | 500 INTERNAL_ERROR |
+| Process stops between reserve and finalize | `CHECKING_OUT` until the next startup recovery | Unchanged | None (request lost) |
+
+Rules:
+- Finalize is a single transaction: the order, order items, stock decrements and the `CHECKED_OUT` transition either all happen or none do. A cart is never `CHECKED_OUT` without an order, and an order never exists for a cart that is not `CHECKED_OUT`.
+- A checkout continues to completion even if the client disconnects. The outcome is visible afterwards through the cart and order endpoints.
+- Payment is simulated, so a successful payment that is not followed by an order involves no real charge, and no refund is needed. The customer can simply retry.
+- **Startup recovery** runs once, after the database is opened and before the server starts listening. Because there is exactly one server process per evaluation run (§8.1), no checkout can be in progress at that moment, so every `CHECKING_OUT` cart belongs to an interrupted checkout and is returned to `OPEN`. No payment is retried. Startup also deletes expired sessions. Only the number of recovered carts and deleted sessions is logged.
+- On shutdown, the server stops accepting connections and waits up to 10 seconds for in-flight requests. Anything still interrupted is handled by startup recovery.
+
+Implementation acceptance criteria (each verified by an automated test):
+- A failed finalize transaction leaves no order, no order items and no stock change.
+- A cart whose release failed is `CHECKING_OUT` until startup recovery, which returns it to `OPEN`.
+- A successful checkout is never reopened: releases are conditional on `CHECKING_OUT`, and no error path changes a `CHECKED_OUT` cart or its order.
+- Concurrent checkout requests for the same cart create at most one order; the others receive **409 CHECKOUT_IN_PROGRESS**.
 
 ### 3.5 Orders
 
@@ -271,6 +318,87 @@ Error codes (minimum set):
 `PAYMENT_DECLINED` (402) is returned only for a supported test card that is declined. Unsupported card numbers return 400 `VALIDATION_ERROR`.
 
 The API must validate incoming requests and return predictable error responses.
+
+### 4.1 Request conventions
+
+- Request and response bodies are JSON (`Content-Type: application/json`). Endpoints without a request body ignore any body sent.
+- Request bodies are validated with Zod. Unknown fields are rejected with **400 VALIDATION_ERROR**. The error message names the first invalid field; it never contains internal details.
+- String fields are trimmed before length checks, except `password`, which is used exactly as sent.
+- Email addresses are trimmed and stored as entered; uniqueness and login use the lowercase form.
+- Monetary amounts are integer cents (`priceCents`, `unitPriceCents`, `lineTotalCents`, `totalCents`). Timestamps are ISO-8601 UTC strings.
+- A path ID (`:id`) that is not a positive integer returns **404 NOT_FOUND**, the same as a non-existent ID.
+- Check order, applied identically on every endpoint:
+  1. **Authentication.** A protected endpoint without a valid session returns **401 UNAUTHENTICATED** before its body, query or path is validated.
+  2. **Request validation.** Invalid body, query or path values return **400 VALIDATION_ERROR** (a malformed path ID returns 404, as above). Public endpoints start at this step.
+  3. **Resources and business rules.** Existence (**404**), availability, stock, cart state and other conflicts (**409**, **402**) are checked only after the request is valid.
+
+### 4.2 Response objects
+
+**Customer**
+
+    { "id": 1, "email": "alice@shoplite.test", "firstName": "Alice", "lastName": "Anders" }
+
+**Category**
+
+    { "id": 1, "name": "Electronics" }
+
+**Product** (only available products are ever returned)
+
+    { "id": 1, "categoryId": 1, "categoryName": "Electronics", "name": "Wireless Mouse",
+      "description": "...", "priceCents": 2499, "stock": 50 }
+
+**Cart**
+
+    { "id": 2, "items": [CartItem, ...], "itemCount": 3, "totalCents": 7497 }
+
+- `itemCount` is the sum of item quantities. `totalCents` is the sum of `lineTotalCents` over **all** items at current prices, including unavailable items: it represents the current cart contents, not a purchasable amount.
+- While any item has `"available": false`, `POST /checkout` returns **409 PRODUCT_UNAVAILABLE** and the cart stays `OPEN`. The customer must remove unavailable items (`DELETE /cart/items/:id`) before checking out.
+- Items are ordered by cart-item ID. An empty cart has `"items": []`, `itemCount` 0 and `totalCents` 0.
+
+**CartItem**
+
+    { "id": 1, "productId": 1, "productName": "Wireless Mouse", "unitPriceCents": 2499,
+      "quantity": 3, "lineTotalCents": 7497, "available": true, "stock": 50 }
+
+- `available` follows §3.2.1. An unavailable item stays in the cart until the customer removes it; checkout rejects the cart while it contains one.
+
+**OrderSummary**
+
+    { "id": 1, "orderNumber": "SL-000001", "status": "CONFIRMED", "totalCents": 5649,
+      "itemCount": 3, "createdAt": "2026-01-02T10:00:00.000Z" }
+
+**Order**
+
+    { "id": 1, "orderNumber": "SL-000001", "status": "CONFIRMED", "totalCents": 5649,
+      "createdAt": "2026-01-02T10:00:00.000Z",
+      "shipping": { "fullName": "...", "address": "...", "city": "...", "postalCode": "...", "country": "GB" },
+      "cardLast4": "1111",
+      "items": [ { "id": 1, "productId": 5, "productName": "Ceramic Coffee Mug",
+                   "unitPriceCents": 1250, "quantity": 2, "lineTotalCents": 2500 } ] }
+
+Internal fields (password hashes, session data, product and category active flags, customer and cart IDs on orders) are never returned.
+
+### 4.3 Endpoint contracts
+
+| Endpoint | Request | Success | Errors |
+|---|---|---|---|
+| `GET /health` | – | 200 `{"status":"ok"}` | – |
+| `POST /auth/register` | `{ firstName, lastName, email, password }` | 201 `{ "customer": Customer }`, sets the session cookie | 400, 409 EMAIL_ALREADY_REGISTERED |
+| `POST /auth/login` | `{ email, password }` | 200 `{ "customer": Customer }`, sets the session cookie | 400, 401 UNAUTHENTICATED (same response for unknown email and wrong password) |
+| `POST /auth/logout` | – | 204, deletes the session and clears the cookie | 401 |
+| `GET /auth/me` | – | 200 `{ "customer": Customer }` | 401 |
+| `GET /products` | Query: `search` (optional, 1–100 characters after trimming; empty means no search), `categoryId` (optional, positive integer). Other query parameters are ignored; a repeated parameter is a 400. | 200 `{ "products": [Product] }`, ordered by product ID. An unknown or inactive `categoryId` gives an empty list. | 400 |
+| `GET /products/:id` | – | 200 `{ "product": Product }` | 404 NOT_FOUND (non-existent or unavailable) |
+| `GET /categories` | – | 200 `{ "categories": [Category] }`, ordered by ID | – |
+| `GET /cart` | – | 200 `{ "cart": Cart }` (creates an empty `OPEN` cart if none is current) | 401, 409 CHECKOUT_IN_PROGRESS |
+| `POST /cart/items` | `{ productId, quantity }` | 200 `{ "cart": Cart }` | 400 (also when the resulting quantity would exceed 99), 401, 404 NOT_FOUND, 409 CHECKOUT_IN_PROGRESS |
+| `PATCH /cart/items/:id` | `{ quantity }` | 200 `{ "cart": Cart }` | 400, 401, 404 NOT_FOUND, 409 CHECKOUT_IN_PROGRESS |
+| `DELETE /cart/items/:id` | – | 200 `{ "cart": Cart }` | 401, 404 NOT_FOUND, 409 CHECKOUT_IN_PROGRESS |
+| `POST /checkout` | `{ fullName, address, city, postalCode, country, cardNumber }` | 201 `{ "order": Order }` | 400, 401, 402 PAYMENT_DECLINED, 409 CHECKOUT_IN_PROGRESS / CART_EMPTY / PRODUCT_UNAVAILABLE / INSUFFICIENT_STOCK, 500 (§3.4.3) |
+| `GET /orders` | – | 200 `{ "orders": [OrderSummary] }`, newest first | 401 |
+| `GET /orders/:id` | – | 200 `{ "order": Order }` | 401, 404 NOT_FOUND (non-existent or another customer's) |
+
+All paths are under `/api/v1`. `cardNumber` must exactly match a predefined test card (digits only, no spaces). Checkout for a customer with no current cart returns **409 CART_EMPTY** and does not create a cart.
 
 ## 5. Data Model
 
@@ -393,9 +521,23 @@ Synchronous SQLite transactions must be short and must never span an `await`:
 - The helper also detects a Promise-like return value at runtime as a defensive check. This check cannot cancel asynchronous work that has already started, so it is a last line of defense, not the primary control.
 - Migrations, seeding and database tools run outside the application layers. They also use parameterized SQL.
 
+The server process opens exactly one SQLite connection at startup (`SHOPLITE_DB_PATH`) and uses it for all requests. The database file must already exist with the expected schema version (§5.1).
+
 The frontend must not determine authoritative prices, inventory or order totals.
 
 The backend is responsible for business rules and data integrity.
+
+### 7.1 Test database initialization
+
+Automated server tests never use the evaluator's databases, snapshots or `SHOPLITE_DB_PATH`.
+
+- Each test gets its own fresh in-memory SQLite database (`:memory:`). It is created by the test helper (`server/test/helpers/test-db.ts`): the same connection settings as the server, then the migrations, then the deterministic seed. Tests are therefore independent of each other and of execution order.
+- Only test helpers and database tools may run migrations or seeding. Application code (`server/src/`) never does (§5.1).
+- The application is built for tests with the same factory the server uses. The test passes the open database, a controllable clock, the configuration and the payment provider directly. No environment variables are read and no port is bound; API tests send requests in-process with Supertest.
+- As in production, one connection serves the whole app, so concurrent-checkout tests run concurrent requests against that single connection.
+- Tests that need a database file (startup and snapshot tests) create it in a temporary directory and delete it afterwards.
+- Tests never use the seed customers' passwords. Tests that need a logged-in customer either register a new customer, or, for a seeded customer such as Customer A or B, create a session directly through the session repository.
+- In-memory databases cannot use `journal_mode=DELETE`; the connection settings are verified against file databases in the database tests.
 
 ## 8. Operational Requirements
 
