@@ -97,7 +97,7 @@ A product is **available** only when **both** `products.active = 1` **and** its 
 - Search and category filtering apply the same rule. An inactive category does not expose its products through search or filters.
 - `GET /api/v1/products/:id` returns **404** if the product does not exist, is inactive, or belongs to an inactive category.
 - `GET /api/v1/categories` returns only active categories that contain at least one active product.
-- Adding an unavailable product to the cart is rejected with **404** (§3.3).
+- Adding an unavailable product to the cart is rejected with **404 NOT_FOUND** (§3.3).
 - Checkout rechecks availability and rejects unavailable products with **409 PRODUCT_UNAVAILABLE** (§3.4.1). Knowing a product ID never makes an unavailable product purchasable.
 
 Hiding a product is not deleting it. Unavailable products and inactive categories remain in the database, and historical order items that reference them remain readable by the order owner.
@@ -121,7 +121,7 @@ Rules:
 - Updating quantity replaces the existing quantity.
 - Quantity must be an integer from 1 to 99.
 - Cart quantities may exceed current stock; stock is validated during checkout.
-- Adding an unavailable (§3.2.1) or non-existent product is rejected with **404**.
+- Adding an unavailable (§3.2.1) or non-existent product is rejected with **404 NOT_FOUND**. The two cases are indistinguishable. `PRODUCT_UNAVAILABLE` is not used here; it is reserved for checkout (**409**).
 - `PATCH` and `DELETE /api/v1/cart/items/:id` address the **cart-item ID**, scoped to the authenticated customer's cart. A cart-item ID that is not in the customer's cart returns **404**.
 - A cart in `CHECKING_OUT` state cannot be modified; modification attempts return **409 CHECKOUT_IN_PROGRESS**.
 - Totals use current product prices.
