@@ -12,5 +12,6 @@
     "rootDir": ".",
     "noEmit": true
   },
-  "include": ["src/**/*.ts", "test/**/*.ts", "vitest.config.ts"]
+  // db/ (migrations, seed) and tools/ are type-checked but never compiled into dist/.
+  "include": ["src/**/*.ts", "db/**/*.ts", "tools/**/*.ts", "test/**/*.ts", "vitest.config.ts"]
 }

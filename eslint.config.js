@@ -3,6 +3,10 @@ import { defineConfig } from 'eslint/config';
 import reactHooks from 'eslint-plugin-react-hooks';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
+import syncTransactionCallback from './server/tools/eslint/sync-transaction-callback.ts';
+
+const noAsyncMessage =
+  'Repositories and the database layer are synchronous (Build Specification §7): no async functions or await.';
 
 export default defineConfig(
   {
@@ -40,6 +44,24 @@ export default defineConfig(
   {
     files: ['server/**/*.ts', 'e2e/**/*.ts'],
     languageOptions: { globals: globals.node },
+  },
+
+  // Transaction callbacks must be synchronous (targeted at runInTransaction calls only).
+  {
+    files: ['server/**/*.ts'],
+    plugins: { shoplite: { rules: { 'sync-transaction-callback': syncTransactionCallback } } },
+    rules: { 'shoplite/sync-transaction-callback': 'error' },
+  },
+
+  {
+    files: ['server/src/repositories/**/*.ts', 'server/src/db/**/*.ts'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        { selector: ':function[async=true]', message: noAsyncMessage },
+        { selector: 'AwaitExpression', message: noAsyncMessage },
+      ],
+    },
   },
 
   {

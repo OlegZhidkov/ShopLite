@@ -11,7 +11,10 @@
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/server.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "db:build-snapshot": "node tools/db/build-snapshot.ts",
+    "db:verify": "node tools/db/verify-db.ts",
+    "db:restore": "node tools/db/restore-snapshot.ts"
   },
   "dependencies": {
     "express": "5.3.0",
