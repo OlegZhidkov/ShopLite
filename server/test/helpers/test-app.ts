@@ -6,6 +6,7 @@ import type { Logger } from '../../src/lib/logger.ts';
 import { SessionRepository } from '../../src/repositories/session-repository.ts';
 import { SessionService } from '../../src/services/session-service.ts';
 import { SESSION_COOKIE_NAME } from '../../src/http/session-cookie.ts';
+import { SimulatedPaymentProvider, type PaymentProvider } from '../../src/services/payment-provider.ts';
 import { createSeededDatabase, T0 } from './test-db.ts';
 
 /** Logger that keeps every line in memory so tests can inspect (and assert on) log output. */
@@ -48,6 +49,8 @@ export interface TestApp {
 
 export interface TestAppOptions {
   readonly cookieSecure?: boolean;
+  /** Defaults to the simulated provider with no delay. */
+  readonly paymentProvider?: PaymentProvider;
 }
 
 /** A fresh seeded in-memory database plus the real app built with injected dependencies (§7.1). */
@@ -55,7 +58,13 @@ export function createTestApp(options: TestAppOptions = {}): TestApp {
   const db = createSeededDatabase();
   const clock = fixedClock(T0);
   const logger = memoryLogger();
-  const app = createApp({ db, clock, logger, cookieSecure: options.cookieSecure ?? false });
+  const app = createApp({
+    db,
+    clock,
+    logger,
+    cookieSecure: options.cookieSecure ?? false,
+    paymentProvider: options.paymentProvider ?? new SimulatedPaymentProvider(0),
+  });
   const sessions = new SessionService(new SessionRepository(db), clock);
   return {
     app,

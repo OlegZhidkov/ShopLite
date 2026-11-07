@@ -5,6 +5,7 @@ import { ConfigError, loadConfig, type AppConfig } from './config/env.ts';
 import { DatabaseOpenError, openDatabase } from './db/connection.ts';
 import { systemClock } from './lib/clock.ts';
 import { consoleLogger as logger } from './lib/logger.ts';
+import { SimulatedPaymentProvider } from './services/payment-provider.ts';
 import { runStartupRecovery } from './startup.ts';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
@@ -54,7 +55,13 @@ function main(): void {
   // Before listening: no checkout can be in progress yet (§3.4.3).
   runStartupRecovery(db, systemClock, logger);
 
-  const app = createApp({ db, clock: systemClock, logger, cookieSecure: config.cookieSecure });
+  const app = createApp({
+    db,
+    clock: systemClock,
+    logger,
+    cookieSecure: config.cookieSecure,
+    paymentProvider: new SimulatedPaymentProvider(config.paymentDelayMs),
+  });
   const server = createServer(app);
 
   server.on('error', (err) => {
