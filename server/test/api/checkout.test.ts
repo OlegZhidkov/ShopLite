@@ -125,6 +125,28 @@ describe('POST /api/v1/checkout: success', () => {
     expect(order?.items[0]).toMatchObject({ productName: 'Wireless Mouse', unitPriceCents: 2499 });
   });
 
+  it('charges and orders the reservation snapshot even if names and prices change before finalize', async () => {
+    const pending = checkout(alice);
+    await payment.waitForPending(1);
+    t.db.exec("UPDATE products SET name = 'Renamed Mouse', price_cents = 9999 WHERE id = 1");
+    t.db.exec('UPDATE products SET price_cents = 1 WHERE id = 9');
+    payment.approveAll();
+
+    const res = await pending;
+
+    expect(res.status).toBe(201);
+    const snapshotTotal = 2 * 2499 + 3999;
+    expect(payment.requests).toEqual([{ cardNumber: SUCCESS_CARD, amountCents: snapshotTotal }]);
+    const order = bodyOf<{ order: { totalCents: number; items: unknown[] } }>(res).order;
+    expect(order.totalCents).toBe(snapshotTotal);
+    expect(order.items).toMatchObject([
+      { productId: 1, productName: 'Wireless Mouse', unitPriceCents: 2499, quantity: 2, lineTotalCents: 4998 },
+      { productId: 9, productName: 'Testing in Practice', unitPriceCents: 3999, quantity: 1, lineTotalCents: 3999 },
+    ]);
+    expect(scalar(t.db, 'SELECT total_cents FROM orders WHERE id = 2')).toBe(snapshotTotal);
+    expect(scalar(t.db, 'SELECT sum(line_total_cents) FROM order_items WHERE order_id = 2')).toBe(snapshotTotal);
+  });
+
   it('a repeated submission after success cannot create a second order (CART_EMPTY)', async () => {
     await checkoutWith(alice, 'approve');
 

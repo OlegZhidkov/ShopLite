@@ -1,6 +1,6 @@
 # ShopLite – Build Specification
 
-**Version:** 1.3  
+**Version:** 1.4  
 **Status:** Approved functional scope; implementation pending
 
 ## Change log
@@ -11,6 +11,7 @@
 | 1.1 | Resolved specification gaps: categories table, session timeouts, configurable Secure cookie, authenticated carts, cart quantity limits, cart-item addressing, card validation, cart checkout lifecycle, order numbers, ownership response, health endpoint, validation limits, search normalization, process model, bind address per environment and allowlist-based release packaging. Final clarifications: categories endpoint returns active categories with active products; `CHECKOUT_IN_PROGRESS` is the single error for carts being checked out; at most one `OPEN` cart per customer via a partial unique index; `CHECKED_OUT` carts are retained. Phase 2 design decisions: partial unique index covers `OPEN` and `CHECKING_OUT`; exact order number format; STRICT tables; `journal_mode=DELETE`; session token hashes; card last four digits only; synchronous-only transactions; seed catalogue and credentials handling; migrations and database tools excluded from the candidate release. |
 | 1.2 | Product availability rule (§3.2.1): a product is available only when both the product and its category are active. Applies to listings, product detail, search, category filters, adding to the cart and checkout. Unavailable products remain in the database, and historical order items remain readable. |
 | 1.3 | Phase 3 pre-implementation clarifications: API request conventions and response contracts (§4.1–§4.3), session cookie name and attributes, registration starts a session, approved country list, checkout failure handling and recovery (§3.4.3), single database connection per server process, test database initialization (§7.1). |
+| 1.4 | Checkout price and name snapshot (§3.4.1): captured once at reservation; the snapshot is both the amount charged and the source of the order items. Finalize re-checks availability and stock only. |
 
 ## 1. Purpose
 
@@ -196,10 +197,11 @@ Checkout progress is tracked on the **cart**, not on the order. Cart states:
 Checkout sequence:
 
 1. **Validate** the request body (Zod). Invalid input returns 400 without changing state.
-2. **Reserve (short atomic transaction):** in a single synchronous SQLite transaction, transition the customer's cart from `OPEN` to `CHECKING_OUT` with a conditional update. If the customer's current cart is `CHECKING_OUT`, or the conditional update changes no row, return **409 CHECKOUT_IN_PROGRESS**. In the same transaction, verify the cart is not empty (**409 CART_EMPTY**), all products are available per §3.2.1 (**409 PRODUCT_UNAVAILABLE**) and stock is sufficient (**409 INSUFFICIENT_STOCK**); if any check fails, the transaction leaves the cart `OPEN`.
-3. **Simulated payment (asynchronous):** call the simulated payment provider. **No SQLite transaction may be open across this or any other `await`.**
+2. **Reserve (short atomic transaction):** in a single synchronous SQLite transaction, transition the customer's cart from `OPEN` to `CHECKING_OUT` with a conditional update. If the customer's current cart is `CHECKING_OUT`, or the conditional update changes no row, return **409 CHECKOUT_IN_PROGRESS**. In the same transaction, verify the cart is not empty (**409 CART_EMPTY**), all products are available per §3.2.1 (**409 PRODUCT_UNAVAILABLE**) and stock is sufficient (**409 INSUFFICIENT_STOCK**); if any check fails, the transaction leaves the cart `OPEN`. If all checks pass, the same transaction captures the **reservation snapshot**: for each cart item, the product ID, product name, unit price and quantity, and the total computed from them.
+3. **Simulated payment (asynchronous):** call the simulated payment provider with the reservation snapshot's total as the amount. **No SQLite transaction may be open across this or any other `await`.**
 4. **Finalize (short atomic transaction):**
-   - On **success:** re-verify active status and stock, create the order and order items (capturing product name and price), decrement stock, and set the cart to `CHECKED_OUT`. If re-verification fails, set the cart back to `OPEN` and return 409.
+   - On **success:** re-verify availability (§3.2.1) and stock, create the order and order items from the reservation snapshot, decrement stock, and set the cart to `CHECKED_OUT`. If re-verification fails, set the cart back to `OPEN` and return 409.
+   - Finalize never re-reads product names or prices. If a product's name or price changes between reservation and finalize, the order still records the snapshot values, and the order total equals the amount charged.
    - On **decline:** set the cart back to `OPEN` and return **402 PAYMENT_DECLINED**. Do not create an order, decrement inventory or change cart items.
 5. **Recovery:** on server startup, any cart left in `CHECKING_OUT` is returned to `OPEN` (see §3.4.3).
 
