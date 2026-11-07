@@ -1,0 +1,13 @@
+{
+  // Production compilation: src/ only, emitted to dist/ with .ts imports rewritten to .js.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    "noEmit": false,
+    "sourceMap": false,
+    "declaration": false,
+    "removeComments": true
+  },
+  "include": ["src/**/*.ts"]
+}

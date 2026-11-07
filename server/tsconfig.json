@@ -1,0 +1,16 @@
+{
+  // Type-checking configuration for the server: source, tests and tool config.
+  // Source runs directly under Node's built-in TypeScript support (type stripping),
+  // so relative imports use explicit .ts extensions. rewriteRelativeImportExtensions
+  // rewrites them to .js in the production build (see tsconfig.build.json).
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "rewriteRelativeImportExtensions": true,
+    "types": ["node"],
+    "rootDir": ".",
+    "noEmit": true
+  },
+  "include": ["src/**/*.ts", "test/**/*.ts", "vitest.config.ts"]
+}

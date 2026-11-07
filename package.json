@@ -1,0 +1,34 @@
+{
+  "name": "shoplite",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "ShopLite: controlled e-commerce application for evaluating QA skills and AI agent workflows.",
+  "engines": {
+    "node": ">=24.21.0 <25",
+    "npm": ">=11.19.0 <12"
+  },
+  "workspaces": [
+    "server",
+    "client",
+    "e2e"
+  ],
+  "scripts": {
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint": "eslint .",
+    "test": "npm run test --workspaces --if-present",
+    "build": "npm run build -w @shoplite/client && npm run build -w @shoplite/server",
+    "dev:server": "npm run dev -w @shoplite/server",
+    "dev:client": "npm run dev -w @shoplite/client",
+    "test:e2e": "npm run test:e2e -w @shoplite/e2e"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "24.19.2",
+    "eslint": "10.13.0",
+    "globals": "17.13.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.72.0",
+    "vitest": "5.0.5"
+  }
+}
