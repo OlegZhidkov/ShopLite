@@ -1,6 +1,11 @@
 import { createServer } from 'node:http';
+import type { DatabaseSync } from 'node:sqlite';
 import { createApp } from './app.ts';
-import { ConfigError, loadConfig } from './config/env.ts';
+import { ConfigError, loadConfig, type AppConfig } from './config/env.ts';
+import { DatabaseOpenError, openDatabase } from './db/connection.ts';
+import { systemClock } from './lib/clock.ts';
+import { consoleLogger as logger } from './lib/logger.ts';
+import { runStartupRecovery } from './startup.ts';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
@@ -8,41 +13,70 @@ function formatAddress(host: string, port: number): string {
   return host.includes(':') ? `http://[${host}]:${String(port)}` : `http://${host}:${String(port)}`;
 }
 
-function main(): void {
-  let config;
+function loadConfigOrExit(): AppConfig | undefined {
   try {
-    config = loadConfig(process.env);
+    return loadConfig(process.env);
   } catch (err) {
     if (err instanceof ConfigError) {
-      console.error(err.message);
+      logger.error(err.message);
       process.exitCode = 1;
-      return;
+      return undefined;
     }
     throw err;
   }
+}
 
-  const server = createServer(createApp());
+function openDatabaseOrExit(path: string): DatabaseSync | undefined {
+  try {
+    return openDatabase(path);
+  } catch (err) {
+    if (err instanceof DatabaseOpenError) {
+      logger.error(`[startup] ${err.message}`);
+      process.exitCode = 1;
+      return undefined;
+    }
+    throw err;
+  }
+}
+
+function main(): void {
+  const config = loadConfigOrExit();
+  if (config === undefined) {
+    return;
+  }
+
+  // One connection for the whole process (Build Specification §7).
+  const db = openDatabaseOrExit(config.dbPath);
+  if (db === undefined) {
+    return;
+  }
+
+  // Before listening: no checkout can be in progress yet (§3.4.3).
+  runStartupRecovery(db, systemClock, logger);
+
+  const app = createApp({ db, clock: systemClock, logger, cookieSecure: config.cookieSecure });
+  const server = createServer(app);
 
   server.on('error', (err) => {
-    console.error('[startup] Server failed to start:', err.message);
+    logger.error(`[startup] Server failed to start: ${err.message}`);
+    db.close();
     process.exitCode = 1;
   });
 
   server.listen(config.port, config.host, () => {
-    console.log(
-      `[startup] ShopLite listening on ${formatAddress(config.host, config.port)} (${config.nodeEnv})`,
-    );
+    logger.info(`[startup] ShopLite listening on ${formatAddress(config.host, config.port)} (${config.nodeEnv})`);
   });
 
   const shutdown = (signal: NodeJS.Signals): void => {
-    console.log(`[shutdown] ${signal} received, closing server`);
+    logger.info(`[shutdown] ${signal} received, closing server`);
     const forceExit = setTimeout(() => {
-      console.error('[shutdown] Timed out waiting for connections to close');
+      logger.error('[shutdown] Timed out waiting for connections to close');
       process.exit(1);
     }, SHUTDOWN_TIMEOUT_MS);
     forceExit.unref();
     server.close(() => {
-      console.log('[shutdown] Server closed');
+      db.close();
+      logger.info('[shutdown] Server closed');
     });
     server.closeIdleConnections();
   };

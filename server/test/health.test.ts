@@ -1,10 +1,29 @@
 import request from 'supertest';
-import { describe, expect, it } from 'vitest';
-import { createApp } from '../src/app.ts';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createTestApp, type TestApp } from './helpers/test-app.ts';
+
+let t: TestApp;
+
+beforeEach(() => {
+  t = createTestApp();
+});
+
+afterEach(() => {
+  t.close();
+});
+
+const createApp = () => t.app;
 
 describe('GET /api/v1/health', () => {
   it('returns status ok', async () => {
     const res = await request(createApp()).get('/api/v1/health');
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ status: 'ok' });
+  });
+
+  it('requires no authentication and ignores an invalid session cookie', async () => {
+    const res = await request(createApp()).get('/api/v1/health').set('Cookie', 'shoplite_session=bogus');
 
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ status: 'ok' });

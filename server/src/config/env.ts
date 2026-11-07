@@ -33,6 +33,9 @@ const hostSchema = z
     error: 'SHOPLITE_HOST must not be a wildcard address (0.0.0.0, ::)',
   });
 
+/** Upper bound for the evaluator-configured simulated payment delay. */
+export const MAX_PAYMENT_DELAY_MS = 30_000;
+
 const envSchema = z.object({
   SHOPLITE_HOST: hostSchema,
   SHOPLITE_PORT: z.coerce
@@ -41,12 +44,31 @@ const envSchema = z.object({
     .min(1)
     .max(65535),
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  SHOPLITE_DB_PATH: z
+    .string({ error: 'SHOPLITE_DB_PATH is required' })
+    .trim()
+    .min(1, { error: 'SHOPLITE_DB_PATH must not be empty' }),
+  SHOPLITE_COOKIE_SECURE: z
+    .enum(['true', 'false'], { error: 'SHOPLITE_COOKIE_SECURE must be "true" or "false"' })
+    .default('false'),
+  SHOPLITE_PAYMENT_DELAY_MS: z
+    .string()
+    .regex(/^\d+$/, { error: 'SHOPLITE_PAYMENT_DELAY_MS must be a whole number of milliseconds' })
+    .transform(Number)
+    .pipe(z.number().max(MAX_PAYMENT_DELAY_MS, { error: `SHOPLITE_PAYMENT_DELAY_MS must be at most ${String(MAX_PAYMENT_DELAY_MS)}` }))
+    .default(0),
 });
 
 export interface AppConfig {
   readonly host: string;
   readonly port: number;
   readonly nodeEnv: 'development' | 'test' | 'production';
+  /** Existing database file; the server never creates, migrates or seeds it. */
+  readonly dbPath: string;
+  /** `Secure` attribute of the session cookie (enable only behind HTTPS). */
+  readonly cookieSecure: boolean;
+  /** Simulated payment processing delay, set by the evaluator at startup. */
+  readonly paymentDelayMs: number;
 }
 
 export class ConfigError extends Error {
@@ -71,5 +93,8 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): A
     host: result.data.SHOPLITE_HOST,
     port: result.data.SHOPLITE_PORT,
     nodeEnv: result.data.NODE_ENV,
+    dbPath: result.data.SHOPLITE_DB_PATH,
+    cookieSecure: result.data.SHOPLITE_COOKIE_SECURE === 'true',
+    paymentDelayMs: result.data.SHOPLITE_PAYMENT_DELAY_MS,
   };
 }
