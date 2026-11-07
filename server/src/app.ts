@@ -4,6 +4,7 @@ import { authController } from './controllers/auth-controller.ts';
 import { cartController } from './controllers/cart-controller.ts';
 import { catalogController } from './controllers/catalog-controller.ts';
 import { checkoutController } from './controllers/checkout-controller.ts';
+import { orderController } from './controllers/order-controller.ts';
 import type { Clock } from './lib/clock.ts';
 import type { Logger } from './lib/logger.ts';
 import { createErrorHandler } from './middleware/error-handler.ts';
@@ -19,11 +20,13 @@ import { authRouter } from './routes/auth.ts';
 import { cartRouter } from './routes/cart.ts';
 import { catalogRouter } from './routes/catalog.ts';
 import { checkoutRouter } from './routes/checkout.ts';
+import { ordersRouter } from './routes/orders.ts';
 import { healthRouter } from './routes/health.ts';
 import { AuthService } from './services/auth-service.ts';
 import { CartService } from './services/cart-service.ts';
 import { CatalogService } from './services/catalog-service.ts';
 import { CheckoutService } from './services/checkout-service.ts';
+import { OrderService } from './services/order-service.ts';
 import type { PaymentProvider } from './services/payment-provider.ts';
 import { SessionService } from './services/session-service.ts';
 
@@ -69,6 +72,7 @@ export function createApp(deps: AppDeps): Express {
       auth,
     ),
   );
+  api.use(ordersRouter(orderController(new OrderService(orders)), auth));
   app.use('/api/v1', api);
 
   app.use(notFoundHandler);

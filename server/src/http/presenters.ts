@@ -1,4 +1,4 @@
-import type { CustomerRecord, OrderDetail, Product } from '../domain/types.ts';
+import type { CustomerRecord, OrderDetail, OrderSummary, Product } from '../domain/types.ts';
 import type { CartView } from '../services/cart-service.ts';
 
 /** Response objects (Build Specification §4.2). Internal fields are never returned. */
@@ -97,5 +97,16 @@ export function presentOrder(order: OrderDetail): OrderResponse {
     shipping: order.shipping,
     cardLast4: order.cardLast4,
     items: order.items,
+  };
+}
+
+export function presentOrderSummary(order: OrderSummary): OrderSummary {
+  return {
+    id: order.id,
+    orderNumber: order.orderNumber,
+    status: order.status,
+    totalCents: order.totalCents,
+    itemCount: order.itemCount,
+    createdAt: order.createdAt,
   };
 }
