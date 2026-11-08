@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ConfigError, isWildcardAddress, loadConfig } from '../src/config/env.ts';
 
@@ -12,6 +13,7 @@ describe('loadConfig', () => {
       dbPath: '/tmp/shoplite-run.db',
       cookieSecure: false,
       paymentDelayMs: 0,
+      staticDir: null,
     });
   });
 
@@ -91,5 +93,23 @@ describe('loadConfig: database, cookie and payment settings', () => {
 
   it.each(['-1', '30001', '1.5', 'abc'])('rejects SHOPLITE_PAYMENT_DELAY_MS=%s', (value) => {
     expect(() => loadConfig({ ...validEnv, SHOPLITE_PAYMENT_DELAY_MS: value })).toThrow(/SHOPLITE_PAYMENT_DELAY_MS/);
+  });
+});
+
+describe('loadConfig: SHOPLITE_STATIC_DIR (§8.4)', () => {
+  it('is optional: unset means API-only mode', () => {
+    expect(loadConfig(validEnv).staticDir).toBeNull();
+  });
+
+  it('keeps an absolute path', () => {
+    expect(loadConfig({ ...validEnv, SHOPLITE_STATIC_DIR: '/srv/shoplite/public' }).staticDir).toBe('/srv/shoplite/public');
+  });
+
+  it('resolves a relative path against the working directory and trims it', () => {
+    expect(loadConfig({ ...validEnv, SHOPLITE_STATIC_DIR: '  ../client/dist ' }).staticDir).toBe(resolve('../client/dist'));
+  });
+
+  it.each(['', '   '])('rejects an empty value %j', (value) => {
+    expect(() => loadConfig({ ...validEnv, SHOPLITE_STATIC_DIR: value })).toThrow(/SHOPLITE_STATIC_DIR/);
   });
 });

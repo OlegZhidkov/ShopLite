@@ -3,6 +3,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { createApp } from './app.ts';
 import { ConfigError, loadConfig, type AppConfig } from './config/env.ts';
 import { DatabaseOpenError, openDatabase } from './db/connection.ts';
+import { checkStaticDir, StaticDirError } from './http/static-site.ts';
 import { systemClock } from './lib/clock.ts';
 import { consoleLogger as logger } from './lib/logger.ts';
 import { SimulatedPaymentProvider } from './services/payment-provider.ts';
@@ -40,9 +41,32 @@ function openDatabaseOrExit(path: string): DatabaseSync | undefined {
   }
 }
 
+/** Checks the frontend build directory before anything else is opened (§8.4). */
+function checkStaticDirOrExit(staticDir: string | null): boolean {
+  if (staticDir === null) {
+    logger.info('[startup] SHOPLITE_STATIC_DIR not set: API-only mode, no frontend is served');
+    return true;
+  }
+  try {
+    checkStaticDir(staticDir);
+  } catch (err) {
+    if (err instanceof StaticDirError) {
+      logger.error(`[startup] ${err.message}`);
+      process.exitCode = 1;
+      return false;
+    }
+    throw err;
+  }
+  logger.info(`[startup] Serving the frontend from ${staticDir}`);
+  return true;
+}
+
 function main(): void {
   const config = loadConfigOrExit();
   if (config === undefined) {
+    return;
+  }
+  if (!checkStaticDirOrExit(config.staticDir)) {
     return;
   }
 
@@ -61,6 +85,7 @@ function main(): void {
     logger,
     cookieSecure: config.cookieSecure,
     paymentProvider: new SimulatedPaymentProvider(config.paymentDelayMs),
+    staticDir: config.staticDir,
   });
   const server = createServer(app);
 

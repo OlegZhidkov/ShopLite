@@ -51,6 +51,8 @@ export interface TestAppOptions {
   readonly cookieSecure?: boolean;
   /** Defaults to the simulated provider with no delay. */
   readonly paymentProvider?: PaymentProvider;
+  /** Production frontend directory; omitted means API-only mode (§8.4). */
+  readonly staticDir?: string;
 }
 
 /** A fresh seeded in-memory database plus the real app built with injected dependencies (§7.1). */
@@ -64,6 +66,7 @@ export function createTestApp(options: TestAppOptions = {}): TestApp {
     logger,
     cookieSecure: options.cookieSecure ?? false,
     paymentProvider: options.paymentProvider ?? new SimulatedPaymentProvider(0),
+    staticDir: options.staticDir ?? null,
   });
   const sessions = new SessionService(new SessionRepository(db), clock);
   return {

@@ -1,4 +1,5 @@
 import { BlockList, isIP } from 'node:net';
+import { resolve } from 'node:path';
 import { z } from 'zod';
 
 /**
@@ -57,6 +58,12 @@ const envSchema = z.object({
     .transform(Number)
     .pipe(z.number().max(MAX_PAYMENT_DELAY_MS, { error: `SHOPLITE_PAYMENT_DELAY_MS must be at most ${String(MAX_PAYMENT_DELAY_MS)}` }))
     .default(0),
+  SHOPLITE_STATIC_DIR: z
+    .string()
+    .trim()
+    .min(1, { error: 'SHOPLITE_STATIC_DIR must not be empty (unset it for API-only mode)' })
+    .transform((dir) => resolve(dir))
+    .optional(),
 });
 
 export interface AppConfig {
@@ -69,6 +76,11 @@ export interface AppConfig {
   readonly cookieSecure: boolean;
   /** Simulated payment processing delay, set by the evaluator at startup. */
   readonly paymentDelayMs: number;
+  /**
+   * Absolute path of the production frontend build, or null for API-only
+   * mode (§8.4). Its contents are checked at startup, not here.
+   */
+  readonly staticDir: string | null;
 }
 
 export class ConfigError extends Error {
@@ -96,5 +108,6 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): A
     dbPath: result.data.SHOPLITE_DB_PATH,
     cookieSecure: result.data.SHOPLITE_COOKIE_SECURE === 'true',
     paymentDelayMs: result.data.SHOPLITE_PAYMENT_DELAY_MS,
+    staticDir: result.data.SHOPLITE_STATIC_DIR ?? null,
   };
 }

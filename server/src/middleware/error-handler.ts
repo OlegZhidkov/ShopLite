@@ -19,6 +19,8 @@ export function createErrorHandler(logger: Logger): ErrorRequestHandler {
       next(err);
       return;
     }
+    // A static-file response may already have set a cacheable header.
+    res.setHeader('Cache-Control', 'no-store');
 
     if (err instanceof HttpError) {
       res.status(err.status).json(apiErrorBody(err.code, err.message));

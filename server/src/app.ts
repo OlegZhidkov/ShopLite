@@ -10,6 +10,8 @@ import type { Logger } from './lib/logger.ts';
 import { createErrorHandler } from './middleware/error-handler.ts';
 import { notFoundHandler } from './middleware/not-found.ts';
 import { requireAuth } from './middleware/require-auth.ts';
+import { noStore, securityHeaders } from './middleware/security-headers.ts';
+import { staticSite } from './http/static-site.ts';
 import { CartRepository } from './repositories/cart-repository.ts';
 import { CategoryRepository } from './repositories/category-repository.ts';
 import { CustomerRepository } from './repositories/customer-repository.ts';
@@ -38,15 +40,20 @@ export interface AppDeps {
   readonly logger: Logger;
   readonly cookieSecure: boolean;
   readonly paymentProvider: PaymentProvider;
+  /** Production frontend build, already checked at startup; null for API-only mode (§8.4). */
+  readonly staticDir: string | null;
 }
 
 /**
  * Builds the Express application without binding a port, so tests can use it
  * directly with Supertest. Only explicitly registered routes are reachable.
  * Bodies are parsed per route, after authentication (§4.1).
+ *
+ * Request handling order (§8.4): security headers, API routes, JSON 404 for
+ * unknown `/api` paths, static files, then the HTML-only frontend fallback.
  */
 export function createApp(deps: AppDeps): Express {
-  const { db, clock, logger, cookieSecure, paymentProvider } = deps;
+  const { db, clock, logger, cookieSecure, paymentProvider, staticDir } = deps;
 
   const customers = new CustomerRepository(db);
   const products = new ProductRepository(db);
@@ -58,6 +65,8 @@ export function createApp(deps: AppDeps): Express {
 
   const app = express();
   app.disable('x-powered-by');
+  app.use(securityHeaders);
+  app.use('/api', noStore);
 
   const api = express.Router();
   api.use(healthRouter());
@@ -74,6 +83,11 @@ export function createApp(deps: AppDeps): Express {
   );
   api.use(ordersRouter(orderController(new OrderService(orders)), auth));
   app.use('/api/v1', api);
+  app.use('/api', notFoundHandler);
+
+  if (staticDir !== null) {
+    app.use(staticSite(staticDir));
+  }
 
   app.use(notFoundHandler);
   app.use(createErrorHandler(logger));
