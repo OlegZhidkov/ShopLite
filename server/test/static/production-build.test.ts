@@ -106,8 +106,12 @@ describe('production frontend build', () => {
       for (const file of scripts) {
         const code = readFileSync(join(outDir, file), 'utf8');
         expect(code, file).not.toMatch(/\beval\(|new Function\(/);
-        // API requests must be relative (same origin); no fixed host or port.
-        expect(code, file).not.toMatch(/https?:\/\/(localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)/);
+        // API requests must be relative (same origin): no fixed server address
+        // with a port, and no absolute URL to the API. (React Router itself
+        // contains a bare "http://localhost" as a URL-parsing base; that is
+        // never requested, so a portless host alone is not flagged.)
+        expect(code, file).not.toMatch(/https?:\/\/(localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0):\d+/);
+        expect(code, file).not.toMatch(/https?:\/\/[^\s"'`]*\/api\//);
       }
     });
 

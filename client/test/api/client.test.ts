@@ -1,0 +1,227 @@
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
+import {
+  ApiError,
+  createApiClient,
+  errorMessage,
+  GENERIC_ERROR_MESSAGE,
+  isAbortError,
+  NETWORK_ERROR_MESSAGE,
+  type ApiClient,
+} from '../../src/api/client.ts';
+import { ALICE, API, cartWith, createFakeServer, errorBody, UNAUTHENTICATED, type FakeServer } from '../helpers/fake-server.ts';
+
+let server: FakeServer;
+let api: ApiClient;
+let unauthorized: Mock<() => void>;
+
+beforeEach(() => {
+  server = createFakeServer();
+  api = createApiClient({ fetch: server.fetch });
+  unauthorized = vi.fn<() => void>();
+  api.onUnauthorized(unauthorized);
+});
+
+async function rejection(promise: Promise<unknown>): Promise<unknown> {
+  try {
+    await promise;
+  } catch (err) {
+    return err;
+  }
+  throw new Error('expected the promise to reject');
+}
+
+async function apiError(promise: Promise<unknown>): Promise<ApiError> {
+  const err = await rejection(promise);
+  expect(err).toBeInstanceOf(ApiError);
+  return err as ApiError;
+}
+
+function headersOf(init: RequestInit): Headers {
+  return new Headers(init.headers);
+}
+
+describe('requests', () => {
+  it('GET /auth/me: relative URL, same-origin credentials, JSON Accept, no body', async () => {
+    server.on('GET', '/auth/me', { status: 200, body: { customer: ALICE } });
+
+    await expect(api.me()).resolves.toEqual(ALICE);
+
+    const [req] = server.requests;
+    expect(req?.path).toBe(`${API}/auth/me`);
+    expect(req?.method).toBe('GET');
+    expect(req?.init.credentials).toBe('same-origin');
+    expect(headersOf(req?.init ?? {}).get('Accept')).toBe('application/json');
+    expect(headersOf(req?.init ?? {}).has('Content-Type')).toBe(false);
+    expect(req?.init.body).toBeUndefined();
+  });
+
+  it('POST /auth/login sends JSON and returns the customer', async () => {
+    server.on('POST', '/auth/login', { status: 200, body: { customer: ALICE } });
+
+    await expect(api.login({ email: 'alice@shoplite.test', password: 'pw' })).resolves.toEqual(ALICE);
+
+    const [req] = server.requests;
+    expect(req?.method).toBe('POST');
+    expect(headersOf(req?.init ?? {}).get('Content-Type')).toBe('application/json');
+    expect(req?.body).toEqual({ email: 'alice@shoplite.test', password: 'pw' });
+  });
+
+  it('POST /auth/register sends JSON and returns the customer', async () => {
+    server.on('POST', '/auth/register', { status: 201, body: { customer: ALICE } });
+    const input = { firstName: 'Alice', lastName: 'Anders', email: 'alice@shoplite.test', password: 'pw' };
+
+    await expect(api.register(input)).resolves.toEqual(ALICE);
+    expect(server.requests[0]?.body).toEqual(input);
+  });
+
+  it('POST /auth/logout sends no body and resolves on 204', async () => {
+    server.on('POST', '/auth/logout', { status: 204 });
+
+    await expect(api.logout()).resolves.toBeUndefined();
+    expect(server.requests[0]?.init.body).toBeUndefined();
+  });
+
+  it('GET /cart returns the cart', async () => {
+    server.on('GET', '/cart', { status: 200, body: cartWith(5) });
+
+    await expect(api.getCart()).resolves.toMatchObject({ itemCount: 5 });
+  });
+
+  it('never retries a failed request', async () => {
+    server.on('POST', '/auth/login', { status: 500, body: errorBody('INTERNAL_ERROR', 'x') });
+
+    await apiError(api.login({ email: 'a@b.c', password: 'pw' }));
+    expect(server.count('POST', '/auth/login')).toBe(1);
+  });
+});
+
+describe('error mapping', () => {
+  it.each([
+    [400, 'VALIDATION_ERROR', 'email: Invalid email address'],
+    [404, 'NOT_FOUND', 'Resource not found.'],
+    [409, 'EMAIL_ALREADY_REGISTERED', 'Email is already registered.'],
+    [402, 'PAYMENT_DECLINED', 'Payment was declined.'],
+  ])('%i keeps the API code and message', async (status, code, message) => {
+    server.on('POST', '/auth/register', { status, body: errorBody(code, message) });
+
+    const err = await apiError(api.register({ firstName: 'A', lastName: 'B', email: 'a@b.c', password: 'pw' }));
+    expect(err).toMatchObject({ status, code, message });
+  });
+
+  it('5xx never shows the server message', async () => {
+    server.on('GET', '/cart', { status: 500, body: errorBody('INTERNAL_ERROR', 'SQLITE_BUSY at /srv/shoplite/db.ts:12') });
+
+    const err = await apiError(api.getCart());
+    expect(err).toMatchObject({ status: 500, code: 'INTERNAL_ERROR', message: GENERIC_ERROR_MESSAGE });
+    expect(err.message).not.toContain('SQLITE');
+  });
+
+  it('a non-JSON error body gets the generic message', async () => {
+    server.on('GET', '/cart', { status: 502, raw: '<html>Bad gateway</html>', contentType: 'text/html' });
+
+    expect(await apiError(api.getCart())).toMatchObject({ status: 502, code: 'INTERNAL_ERROR', message: GENERIC_ERROR_MESSAGE });
+  });
+
+  it('a 4xx without the standard error structure gets the generic message', async () => {
+    server.on('GET', '/cart', { status: 409, body: { unexpected: true } });
+
+    expect(await apiError(api.getCart())).toMatchObject({ status: 409, code: 'INTERNAL_ERROR', message: GENERIC_ERROR_MESSAGE });
+  });
+
+  it('a malformed success body is an error, not data', async () => {
+    server.on('GET', '/auth/me', { status: 200, raw: '{"customer":' });
+
+    expect(await apiError(api.me())).toMatchObject({ status: 200, message: GENERIC_ERROR_MESSAGE });
+  });
+
+  it('a network failure becomes NETWORK_ERROR with status 0', async () => {
+    const failing = createApiClient({
+      fetch: () => Promise.reject(new TypeError('Failed to fetch http://internal:3001')),
+    });
+
+    const err = await apiError(failing.getCart());
+    expect(err).toMatchObject({ status: 0, code: 'NETWORK_ERROR', message: NETWORK_ERROR_MESSAGE });
+    expect(err.message).not.toContain('internal');
+  });
+
+  it('an aborted request rejects with an AbortError, not an ApiError', async () => {
+    const controller = new AbortController();
+    const deferred = server.defer('GET', '/cart');
+    const pending = api.getCart(controller.signal);
+    await deferred.received;
+    controller.abort();
+
+    const err = await rejection(pending);
+    expect(isAbortError(err)).toBe(true);
+    expect(err).not.toBeInstanceOf(ApiError);
+    expect(unauthorized).not.toHaveBeenCalled();
+  });
+
+  it('errorMessage gives the API message, or the generic one for anything else', () => {
+    expect(errorMessage(new ApiError(409, 'CART_EMPTY', 'Cart is empty.'))).toBe('Cart is empty.');
+    expect(errorMessage(new Error('internal detail'))).toBe(GENERIC_ERROR_MESSAGE);
+    expect(errorMessage('weird')).toBe(GENERIC_ERROR_MESSAGE);
+  });
+});
+
+describe('401 handling (§3.6.2)', () => {
+  it('a protected request notifies the unauthorized listeners and still rejects', async () => {
+    server.on('GET', '/cart', UNAUTHENTICATED);
+
+    expect(await apiError(api.getCart())).toMatchObject({ status: 401, code: 'UNAUTHENTICATED' });
+    expect(unauthorized).toHaveBeenCalledTimes(1);
+  });
+
+  it('GET /auth/me 401 rejects without notifying', async () => {
+    expect(await apiError(api.me())).toMatchObject({ status: 401, code: 'UNAUTHENTICATED' });
+    expect(unauthorized).not.toHaveBeenCalled();
+  });
+
+  it('login 401 rejects with the API message without notifying', async () => {
+    server.on('POST', '/auth/login', { status: 401, body: errorBody('UNAUTHENTICATED', 'Invalid email or password.') });
+
+    expect(await apiError(api.login({ email: 'a@b.c', password: 'x' }))).toMatchObject({
+      status: 401,
+      message: 'Invalid email or password.',
+    });
+    expect(unauthorized).not.toHaveBeenCalled();
+  });
+
+  it('register 401 rejects without notifying', async () => {
+    server.on('POST', '/auth/register', UNAUTHENTICATED);
+
+    await apiError(api.register({ firstName: 'A', lastName: 'B', email: 'a@b.c', password: 'pw' }));
+    expect(unauthorized).not.toHaveBeenCalled();
+  });
+
+  it('logout 401 counts as success without notifying', async () => {
+    server.on('POST', '/auth/logout', UNAUTHENTICATED);
+
+    await expect(api.logout()).resolves.toBeUndefined();
+    expect(unauthorized).not.toHaveBeenCalled();
+  });
+
+  it('logout 5xx still rejects', async () => {
+    server.on('POST', '/auth/logout', { status: 500, body: errorBody('INTERNAL_ERROR', 'x') });
+
+    expect(await apiError(api.logout())).toMatchObject({ status: 500, message: GENERIC_ERROR_MESSAGE });
+  });
+
+  it('a 401 without the standard body is still UNAUTHENTICATED', async () => {
+    server.on('GET', '/cart', { status: 401, raw: 'nope', contentType: 'text/plain' });
+
+    expect(await apiError(api.getCart())).toMatchObject({ status: 401, code: 'UNAUTHENTICATED' });
+    expect(unauthorized).toHaveBeenCalledTimes(1);
+  });
+
+  it('listeners can unsubscribe', async () => {
+    const other = vi.fn<() => void>();
+    const unsubscribe = api.onUnauthorized(other);
+    unsubscribe();
+    server.on('GET', '/cart', UNAUTHENTICATED);
+
+    await apiError(api.getCart());
+    expect(other).not.toHaveBeenCalled();
+    expect(unauthorized).toHaveBeenCalledTimes(1);
+  });
+});
