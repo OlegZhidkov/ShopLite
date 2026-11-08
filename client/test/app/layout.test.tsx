@@ -65,7 +65,6 @@ describe('routing and history', () => {
 
   it.each([
     ['/', 'Products'],
-    ['/products/3', 'Product details'],
     ['/login', 'Log in'],
     ['/register', 'Register'],
   ])('%s sets the page title', async (path, title) => {
@@ -77,6 +76,13 @@ describe('routing and history', () => {
 });
 
 describe('not found and errors', () => {
+  it('a product page takes its title from the product', async () => {
+    renderApp('/products/3');
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Product not found' })).toBeInTheDocument();
+    expect(document.title).toBe('Product not found – ShopLite');
+  });
+
   it.each(['/no/such/page', '/products', '/orders/7/other'])('%s shows the not-found page', async (path) => {
     renderApp(path);
 

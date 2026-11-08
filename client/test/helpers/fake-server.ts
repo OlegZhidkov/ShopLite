@@ -1,4 +1,4 @@
-import type { Cart, CartItem, Customer } from '../../src/api/types.ts';
+import type { Cart, CartItem, Category, Customer, Product } from '../../src/api/types.ts';
 
 /**
  * An in-memory stand-in for the ShopLite API at the fetch level. The real API
@@ -8,7 +8,11 @@ import type { Cart, CartItem, Customer } from '../../src/api/types.ts';
 
 export interface FakeRequest {
   readonly method: string;
+  /** The URL exactly as passed to fetch. */
+  readonly rawUrl: string;
+  /** The path after URL resolution, as a browser's fetch would request it (dot segments resolved). */
   readonly path: string;
+  readonly query: URLSearchParams;
   readonly body: unknown;
   readonly init: RequestInit;
 }
@@ -49,6 +53,25 @@ export interface FakeServer {
 }
 
 export const API = '/api/v1';
+
+export const CATEGORIES: Category[] = [
+  { id: 1, name: 'Electronics' },
+  { id: 2, name: 'Home & Kitchen' },
+  { id: 3, name: 'Books' },
+];
+
+export function product(id: number, overrides: Partial<Product> = {}): Product {
+  return {
+    id,
+    categoryId: 1,
+    categoryName: 'Electronics',
+    name: `Product ${String(id)}`,
+    description: `Description of product ${String(id)}.`,
+    priceCents: 1000 + id,
+    stock: 10,
+    ...overrides,
+  };
+}
 
 export function errorBody(code: string, message: string): { error: { code: string; message: string } } {
   return { error: { code, message } };
@@ -111,13 +134,16 @@ export function createFakeServer(options: FakeServerOptions = {}): FakeServer {
   // Defaults: an anonymous visitor with an empty cart.
   handlers.set(routeKey('GET', `${API}/auth/me`), () => UNAUTHENTICATED);
   handlers.set(routeKey('GET', `${API}/cart`), () => ({ status: 200, body: cartWith(0) }));
+  handlers.set(routeKey('GET', `${API}/products`), () => ({ status: 200, body: { products: [] } }));
+  handlers.set(routeKey('GET', `${API}/categories`), () => ({ status: 200, body: { categories: CATEGORIES } }));
 
   const fakeFetch = async (input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> => {
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-    const path = url.startsWith('/') ? url : new URL(url).pathname;
+    const rawUrl = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const resolved = new URL(rawUrl, 'http://shoplite.test');
     const method = (init.method ?? 'GET').toUpperCase();
     const body: unknown = typeof init.body === 'string' ? JSON.parse(init.body) : undefined;
-    const req: FakeRequest = { method, path, body, init };
+    const path = resolved.pathname;
+    const req: FakeRequest = { method, rawUrl, path, query: resolved.searchParams, body, init };
     requests.push(req);
 
     const signal = init.signal;

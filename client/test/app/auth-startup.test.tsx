@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { ALICE, createFakeServer, errorBody, UNAUTHENTICATED } from '../helpers/fake-server.ts';
+import { ALICE, createFakeServer, errorBody, product, UNAUTHENTICATED } from '../helpers/fake-server.ts';
 import { harnessRoutes } from '../helpers/harness.tsx';
 import { renderApp } from '../helpers/render-app.tsx';
 
@@ -39,11 +39,13 @@ describe('startup', () => {
   });
 
   it('a 401 makes the visitor anonymous without redirecting a public page', async () => {
-    const app = renderApp('/products/1?ref=home');
+    const server = createFakeServer();
+    server.on('GET', '/products/1', { status: 200, body: { product: product(1, { name: 'Wireless Mouse' }) } });
+    const app = renderApp('/products/1?ref=home', { server });
 
     expect(await within(banner()).findByRole('link', { name: 'Log in' })).toBeInTheDocument();
     expect(within(banner()).getByRole('link', { name: 'Register' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 1, name: 'Product details' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Wireless Mouse' })).toBeInTheDocument();
     expect(app.location()).toBe('/products/1?ref=home');
     expect(app.navigations).toEqual([]);
   });

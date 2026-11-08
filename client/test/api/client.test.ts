@@ -225,3 +225,70 @@ describe('401 handling (§3.6.2)', () => {
     expect(unauthorized).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('catalogue and cart requests', () => {
+  it('listProducts sends search and categoryId as given, leaving out empty values', async () => {
+    server.on('GET', '/products', { status: 200, body: { products: [] } });
+
+    await api.listProducts({ search: 'coffee mug', categoryId: '2' });
+    await api.listProducts({ search: '', categoryId: '' });
+    await api.listProducts({ search: '  ', categoryId: 'abc' });
+
+    const [both, none, raw] = server.requests;
+    expect(both?.rawUrl).toBe(`${API}/products?search=coffee+mug&categoryId=2`);
+    expect(none?.rawUrl).toBe(`${API}/products`);
+    expect(raw?.query.get('search')).toBe('  ');
+    expect(raw?.query.get('categoryId')).toBe('abc');
+  });
+
+  it('listProducts returns the products array', async () => {
+    server.on('GET', '/products', { status: 200, body: { products: [{ id: 1 }] } });
+
+    await expect(api.listProducts({})).resolves.toEqual([{ id: 1 }]);
+  });
+
+  it('listCategories returns the categories array', async () => {
+    await expect(api.listCategories()).resolves.toHaveLength(3);
+  });
+
+  it.each([
+    ['3', `${API}/products/3`, `${API}/products/3`],
+    ['../cart', `${API}/products/%2E%2E%2Fcart`, `${API}/products/%2E%2E%2Fcart`],
+    ['a/b', `${API}/products/a%2Fb`, `${API}/products/a%2Fb`],
+    ['a%20b', `${API}/products/a%2520b`, `${API}/products/a%2520b`],
+    ['%E0%A4%A', `${API}/products/%25E0%25A4%25A`, `${API}/products/%25E0%25A4%25A`],
+    ['1?x=1#y', `${API}/products/1%3Fx%3D1%23y`, `${API}/products/1%3Fx%3D1%23y`],
+    ['\\..\\cart', `${API}/products/%5C%2E%2E%5Ccart`, `${API}/products/%5C%2E%2E%5Ccart`],
+  ])('getProduct(%j) encodes the value exactly once and stays under /products/', async (id, rawUrl, resolvedPath) => {
+    await rejection(api.getProduct(id));
+
+    const [req] = server.requests;
+    expect(req?.rawUrl).toBe(rawUrl);
+    expect(req?.path).toBe(resolvedPath);
+    expect(decodeURIComponent(req?.path.slice(`${API}/products/`.length) ?? '')).toBe(id);
+  });
+
+  it.each(['.', '..', '%2e', '%2E%2e', '.%2E'])('getProduct(%j) answers 404 without sending a dot-segment request', async (id) => {
+    expect(await apiError(api.getProduct(id))).toMatchObject({ status: 404, code: 'NOT_FOUND' });
+    expect(server.requests).toHaveLength(0);
+  });
+
+  it('getProduct 404 is an ApiError and does not notify', async () => {
+    expect(await apiError(api.getProduct('999'))).toMatchObject({ status: 404, code: 'NOT_FOUND' });
+    expect(unauthorized).not.toHaveBeenCalled();
+  });
+
+  it('addCartItem posts productId and quantity and returns the cart', async () => {
+    server.on('POST', '/cart/items', { status: 200, body: cartWith(4) });
+
+    await expect(api.addCartItem({ productId: 3, quantity: 2 })).resolves.toMatchObject({ itemCount: 4 });
+    expect(server.requests[0]?.body).toEqual({ productId: 3, quantity: 2 });
+  });
+
+  it('addCartItem 401 notifies the unauthorized listeners', async () => {
+    server.on('POST', '/cart/items', UNAUTHENTICATED);
+
+    await apiError(api.addCartItem({ productId: 3, quantity: 1 }));
+    expect(unauthorized).toHaveBeenCalledTimes(1);
+  });
+});

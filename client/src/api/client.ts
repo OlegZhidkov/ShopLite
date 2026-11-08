@@ -1,4 +1,4 @@
-import type { ApiErrorBody, Cart, Customer, LoginInput, RegisterInput } from './types.ts';
+import type { ApiErrorBody, Cart, Category, Customer, LoginInput, Product, RegisterInput } from './types.ts';
 
 /**
  * HTTP client for the ShopLite API (Build Specification §3.6.2, §4).
@@ -49,6 +49,30 @@ export interface ApiClient {
   /** Resolves when the session is gone, including when it had already ended (401). */
   logout(): Promise<void>;
   getCart(signal?: AbortSignal): Promise<Cart>;
+  /** Values are sent as given (from the URL); empty ones are left out. The server validates them. */
+  listProducts(query: ProductQuery, signal?: AbortSignal): Promise<Product[]>;
+  listCategories(signal?: AbortSignal): Promise<Category[]>;
+  /** `id` is the raw route parameter; it is encoded exactly once (see `encodePathSegment`). */
+  getProduct(id: string, signal?: AbortSignal): Promise<Product>;
+  /** `quantity` is sent as given; null means the field was left empty. The server validates it. */
+  addCartItem(input: { readonly productId: number; readonly quantity: number | null }): Promise<Cart>;
+}
+
+export interface ProductQuery {
+  readonly search?: string;
+  readonly categoryId?: string;
+}
+
+/**
+ * Encodes a value as exactly one path segment. encodeURIComponent leaves "."
+ * alone, and fetch would resolve "." and ".." segments (/products/.. becomes
+ * /api/v1/), so dots are encoded too. The server decodes the segment once and
+ * sees the original value.
+ */
+const DOT_SEGMENT = /^(?:\.|%2e){1,2}$/i;
+
+export function encodePathSegment(value: string): string {
+  return encodeURIComponent(value).replace(/\./g, '%2E');
 }
 
 export interface ApiClientOptions {
@@ -184,6 +208,40 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     async getCart(signal) {
       const body = (await request('GET', '/cart', { signal, unauthorized: 'notify' })) as { cart: Cart };
+      return body.cart;
+    },
+    async listProducts(query, signal) {
+      const params = new URLSearchParams();
+      if (query.search !== undefined && query.search !== '') {
+        params.set('search', query.search);
+      }
+      if (query.categoryId !== undefined && query.categoryId !== '') {
+        params.set('categoryId', query.categoryId);
+      }
+      const qs = params.toString();
+      const body = (await request('GET', qs === '' ? '/products' : `/products?${qs}`, { signal, unauthorized: 'local' })) as {
+        products: Product[];
+      };
+      return body.products;
+    },
+    async listCategories(signal) {
+      const body = (await request('GET', '/categories', { signal, unauthorized: 'local' })) as { categories: Category[] };
+      return body.categories;
+    },
+    async getProduct(id, signal) {
+      // "." and ".." would be resolved as dot segments by fetch even when
+      // percent-encoded (the URL standard treats %2E like "."), leaving the
+      // products path. They can never be product IDs: answer as the server would.
+      if (DOT_SEGMENT.test(id)) {
+        throw new ApiError(404, 'NOT_FOUND', 'Resource not found.');
+      }
+      const body = (await request('GET', `/products/${encodePathSegment(id)}`, { signal, unauthorized: 'local' })) as {
+        product: Product;
+      };
+      return body.product;
+    },
+    async addCartItem(input) {
+      const body = (await request('POST', '/cart/items', { body: input, unauthorized: 'notify' })) as { cart: Cart };
       return body.cart;
     },
   };

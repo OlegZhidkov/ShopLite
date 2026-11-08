@@ -2,9 +2,11 @@ import type { RouteObject } from 'react-router';
 import { RequireAuth } from './auth/RequireAuth.tsx';
 import type { RouteHandle } from './routing/RouterAccess.tsx';
 import { AppErrorPage, RootErrorPage, RootLayout } from './layout/RootLayout.tsx';
+import { CataloguePage } from './pages/CataloguePage.tsx';
 import { LoginPage } from './pages/LoginPage.tsx';
 import { NotFoundPage } from './pages/NotFoundPage.tsx';
 import { PlaceholderPage } from './pages/PlaceholderPage.tsx';
+import { ProductPage } from './pages/ProductPage.tsx';
 import { RegisterPage } from './pages/RegisterPage.tsx';
 
 /**
@@ -21,8 +23,8 @@ export const routes: RouteObject[] = [
       {
         errorElement: <AppErrorPage />,
         children: [
-          { index: true, element: <PlaceholderPage title="Products" /> },
-          { path: 'products/:id', element: <PlaceholderPage title="Product details" /> },
+          { index: true, element: <CataloguePage /> },
+          { path: 'products/:id', element: <ProductPage /> },
           { path: 'login', element: <LoginPage /> },
           { path: 'register', element: <RegisterPage /> },
           {
