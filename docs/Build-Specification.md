@@ -1,6 +1,6 @@
 # ShopLite – Build Specification
 
-**Version:** 1.7  
+**Version:** 1.8  
 **Status:** Approved functional scope; implementation pending
 
 ## Change log
@@ -15,6 +15,7 @@
 | 1.5 | Phase 4 frontend contract. New §3.6: pages and routes, handling for each kind of 401, `next` parameter validation, cart count as the sum of quantities, stock messages from the API `stock` field only, USD display formatting, checkout result handling, and test selectors by accessible role and label. New §8.4: optional `SHOPLITE_STATIC_DIR`, request handling order, HTML-only frontend fallback, caching rules, security headers, no source maps. §4: the JSON 404 rule now applies to paths under `/api`. |
 | 1.6 | New §4.4: the exact customer-facing error messages for registration and login (validation, duplicate email, invalid credentials). §4.1 and §4.3 refer to it. The validation rules themselves are unchanged. |
 | 1.7 | §4.4 renamed "Customer-facing error messages" and extended with the exact messages for the product query (`search`, `categoryId`) and for cart items (`productId`, `quantity`). The validation rules themselves are unchanged. |
+| 1.8 | §4.4 extended with the exact checkout validation messages (`fullName`, `address`, `city`, `postalCode`, `country`, `cardNumber`) and their check order. The validation rules, the 402 and 409 messages and all status codes are unchanged. |
 
 ## 1. Purpose
 
@@ -471,7 +472,7 @@ Internal fields (password hashes, session data, product and category active flag
 | `POST /cart/items` | `{ productId, quantity }` | 200 `{ "cart": Cart }` | 400 (also when the resulting quantity would exceed 99; messages: §4.4), 401, 404 NOT_FOUND, 409 CHECKOUT_IN_PROGRESS |
 | `PATCH /cart/items/:id` | `{ quantity }` | 200 `{ "cart": Cart }` | 400 (messages: §4.4), 401, 404 NOT_FOUND, 409 CHECKOUT_IN_PROGRESS |
 | `DELETE /cart/items/:id` | – | 200 `{ "cart": Cart }` | 401, 404 NOT_FOUND, 409 CHECKOUT_IN_PROGRESS |
-| `POST /checkout` | `{ fullName, address, city, postalCode, country, cardNumber }` | 201 `{ "order": Order }` | 400, 401, 402 PAYMENT_DECLINED, 409 CHECKOUT_IN_PROGRESS / CART_EMPTY / PRODUCT_UNAVAILABLE / INSUFFICIENT_STOCK, 500 (§3.4.3) |
+| `POST /checkout` | `{ fullName, address, city, postalCode, country, cardNumber }` | 201 `{ "order": Order }` | 400 (messages: §4.4), 401, 402 PAYMENT_DECLINED, 409 CHECKOUT_IN_PROGRESS / CART_EMPTY / PRODUCT_UNAVAILABLE / INSUFFICIENT_STOCK, 500 (§3.4.3) |
 | `GET /orders` | – | 200 `{ "orders": [OrderSummary] }`, newest first | 401 |
 | `GET /orders/:id` | – | 200 `{ "order": Order }` | 401, 404 NOT_FOUND (non-existent or another customer's) |
 
@@ -522,6 +523,24 @@ These messages are part of the contract. They are written for customers, and the
 
 `productId` is checked before `quantity`. A valid `productId` for a missing or unavailable product is not a validation error; it is **404 NOT_FOUND** (§3.3).
 
+**`POST /checkout`: 400 VALIDATION_ERROR** (request body, rules: §3.4)
+
+| Condition | `message` |
+|---|---|
+| `fullName` missing, not a string, or empty after trimming | `fullName: Full name is required.` |
+| `fullName` over 100 characters after trimming | `fullName: Full name must be at most 100 characters.` |
+| `address` missing, not a string, or empty after trimming | `address: Address is required.` |
+| `address` over 200 characters after trimming | `address: Address must be at most 200 characters.` |
+| `city` missing, not a string, or empty after trimming | `city: City is required.` |
+| `city` over 100 characters after trimming | `city: City must be at most 100 characters.` |
+| `postalCode` missing, not a string, or empty after trimming | `postalCode: Postal code is required.` |
+| `postalCode` 1 character, or over 16 characters, after trimming | `postalCode: Postal code must be 2 to 16 characters.` |
+| `postalCode` contains anything other than letters, digits, spaces and hyphens | `postalCode: Postal code may contain only letters, digits, spaces and hyphens.` |
+| `country` missing, or not one of the approved codes in upper case | `country: Select a country from the list.` |
+| `cardNumber` missing, or not exactly one of the predefined test cards | `cardNumber: This card number is not supported.` |
+
+Fields are checked in the order `fullName`, `address`, `city`, `postalCode`, `country`, `cardNumber`. Only the first failing field is reported, with the first failing condition for that field in the order listed. An unsupported card number (400) is distinct from a supported card that is declined (402 PAYMENT_DECLINED). The card message never contains the submitted number.
+
 **Other authentication errors**
 
 | Response | `message` |
@@ -531,7 +550,7 @@ These messages are part of the contract. They are written for customers, and the
 
 Rules:
 - Registration fields are checked in the order `firstName`, `lastName`, `email`, `password`. Only the first failing field is reported.
-- Messages never contain the submitted values, passwords included.
+- Messages never contain the submitted values, passwords and card numbers included.
 - Bodies that aren't valid requests at all (malformed JSON, a body that isn't an object, unknown fields) also return 400 VALIDATION_ERROR. Their messages are not fixed by this section.
 - Validation messages for other endpoints are not fixed by the contract unless the specification states them.
 

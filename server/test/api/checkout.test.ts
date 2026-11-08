@@ -235,6 +235,68 @@ describe('POST /api/v1/checkout: authentication and validation', () => {
   });
 });
 
+describe('checkout validation messages (§4.4)', () => {
+  const validationError = (message: string) => ({ error: { code: 'VALIDATION_ERROR', message } });
+  const FULL_NAME = 'fullName: Full name is required.';
+  const ADDRESS = 'address: Address is required.';
+  const CITY = 'city: City is required.';
+  const POSTAL_REQUIRED = 'postalCode: Postal code is required.';
+  const POSTAL_LENGTH = 'postalCode: Postal code must be 2 to 16 characters.';
+  const POSTAL_CHARS = 'postalCode: Postal code may contain only letters, digits, spaces and hyphens.';
+  const COUNTRY = 'country: Select a country from the list.';
+  const CARD = 'cardNumber: This card number is not supported.';
+
+  it.each([
+    ['missing fullName', { fullName: undefined }, FULL_NAME],
+    ['non-string fullName', { fullName: 7 }, FULL_NAME],
+    ['blank fullName', { fullName: '   ' }, FULL_NAME],
+    ['fullName over 100', { fullName: 'F'.repeat(101) }, 'fullName: Full name must be at most 100 characters.'],
+    ['missing address', { address: undefined }, ADDRESS],
+    ['null address', { address: null }, ADDRESS],
+    ['blank address', { address: ' ' }, ADDRESS],
+    ['address over 200', { address: 'A'.repeat(201) }, 'address: Address must be at most 200 characters.'],
+    ['missing city', { city: undefined }, CITY],
+    ['empty city', { city: '' }, CITY],
+    ['city over 100', { city: 'C'.repeat(101) }, 'city: City must be at most 100 characters.'],
+    ['missing postalCode', { postalCode: undefined }, POSTAL_REQUIRED],
+    ['numeric postalCode', { postalCode: 12345 }, POSTAL_REQUIRED],
+    ['blank postalCode', { postalCode: '  ' }, POSTAL_REQUIRED],
+    ['postalCode of 1 character', { postalCode: 'A' }, POSTAL_LENGTH],
+    ['postalCode over 16', { postalCode: '1'.repeat(17) }, POSTAL_LENGTH],
+    ['postalCode with invalid characters', { postalCode: 'TE5_7ST' }, POSTAL_CHARS],
+    ['missing country', { country: undefined }, COUNTRY],
+    ['empty country', { country: '' }, COUNTRY],
+    ['lowercase country', { country: 'gb' }, COUNTRY],
+    ['unlisted country', { country: 'XX' }, COUNTRY],
+    ['missing card', { cardNumber: undefined }, CARD],
+    ['empty card', { cardNumber: '' }, CARD],
+    ['unsupported card', { cardNumber: '4242424242424242' }, CARD],
+    ['card with spaces', { cardNumber: '4111 1111 1111 1111' }, CARD],
+    ['numeric card', { cardNumber: 4111111111111111 }, CARD],
+    ['every field invalid (fullName first)', { fullName: '', address: '', city: '', postalCode: '', country: '', cardNumber: '' }, FULL_NAME],
+    ['address, city and card invalid (address first)', { address: '', city: '', cardNumber: 'x' }, ADDRESS],
+    ['postalCode and country invalid (postalCode first)', { postalCode: '_', country: 'XX' }, POSTAL_LENGTH],
+    ['country and card invalid (country first)', { country: 'XX', cardNumber: 'x' }, COUNTRY],
+  ])('%s', async (_label, override, message) => {
+    await addItem(alice, 1, 1);
+
+    const res = await request(t.app).post('/api/v1/checkout').set('Cookie', alice).send({ ...CHECKOUT, ...override });
+
+    expect(res.status).toBe(400);
+    expect(bodyOf(res)).toEqual(validationError(message));
+    expect(payment.requests).toHaveLength(0);
+  });
+
+  it('the card message never repeats the submitted number', async () => {
+    await addItem(alice, 1, 1);
+
+    const res = await request(t.app).post('/api/v1/checkout').set('Cookie', alice).send({ ...CHECKOUT, cardNumber: '5500005555555559' });
+
+    expect(res.text).not.toContain('5500005555555559');
+    expect(res.text).not.toMatch(/\d{4}/);
+  });
+});
+
 describe('POST /api/v1/checkout: reserve-time checks (no payment attempted)', () => {
   it('returns 409 CART_EMPTY when the customer has no cart, without creating one', async () => {
     const res = await checkout(alice);
