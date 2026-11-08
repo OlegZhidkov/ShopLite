@@ -321,3 +321,55 @@ describe('cart totals and availability', () => {
     expect(cartOf(await deleteItem(alice, mug)).items).toEqual([]);
   });
 });
+
+describe('cart validation messages (§4.4)', () => {
+  const PRODUCT_ID = 'productId: Product ID must be a positive whole number.';
+  const QUANTITY = 'quantity: Quantity must be a whole number from 1 to 99.';
+  const validationError = (message: string) => ({ error: { code: 'VALIDATION_ERROR', message } });
+
+  it.each([
+    ['missing productId', { quantity: 1 }, PRODUCT_ID],
+    ['string productId', { productId: '1', quantity: 1 }, PRODUCT_ID],
+    ['null productId', { productId: null, quantity: 1 }, PRODUCT_ID],
+    ['productId 0', { productId: 0, quantity: 1 }, PRODUCT_ID],
+    ['negative productId', { productId: -1, quantity: 1 }, PRODUCT_ID],
+    ['fractional productId', { productId: 1.5, quantity: 1 }, PRODUCT_ID],
+    ['productId above the safe-integer range', { productId: 2 ** 53, quantity: 1 }, PRODUCT_ID],
+    ['both invalid (productId is reported first)', { productId: 'x', quantity: 'y' }, PRODUCT_ID],
+    ['missing quantity', { productId: 1 }, QUANTITY],
+    ['quantity 0', { productId: 1, quantity: 0 }, QUANTITY],
+    ['quantity 100', { productId: 1, quantity: 100 }, QUANTITY],
+    ['fractional quantity', { productId: 1, quantity: 1.5 }, QUANTITY],
+    ['string quantity', { productId: 1, quantity: '2' }, QUANTITY],
+    ['null quantity', { productId: 1, quantity: null }, QUANTITY],
+  ])('POST /cart/items with %s', async (_label, body, message) => {
+    const res = await addItem(alice, body);
+
+    expect(res.status).toBe(400);
+    expect(bodyOf(res)).toEqual(validationError(message));
+  });
+
+  it('keeps the message for a combined quantity over 99', async () => {
+    await addItem(alice, { productId: 1, quantity: 98 });
+
+    const res = await addItem(alice, { productId: 1, quantity: 2 });
+
+    expect(bodyOf(res)).toEqual(validationError('quantity: The resulting quantity would exceed 99.'));
+  });
+
+  it.each([
+    ['quantity 0', { quantity: 0 }],
+    ['quantity 100', { quantity: 100 }],
+    ['fractional quantity', { quantity: 2.5 }],
+    ['string quantity', { quantity: 'x' }],
+    ['null quantity', { quantity: null }],
+    ['missing quantity', {}],
+  ])('PATCH /cart/items/:id with %s', async (_label, body) => {
+    const item = cartOf(await addItem(alice, { productId: 1, quantity: 1 })).items[0];
+
+    const res = await patchItem(alice, item?.id ?? 0, body);
+
+    expect(res.status).toBe(400);
+    expect(bodyOf(res)).toEqual(validationError(QUANTITY));
+  });
+});

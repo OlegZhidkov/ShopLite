@@ -4,19 +4,25 @@ import { presentProduct } from '../http/presenters.ts';
 import { parsePathId, parseWith } from '../http/validation.ts';
 import type { CatalogService } from '../services/catalog-service.ts';
 
-/** Unknown query parameters are ignored (z.object strips them); a repeated parameter is an array and fails. */
+/*
+ * Unknown query parameters are ignored (z.object strips them); a repeated
+ * parameter arrives as an array and fails the string check. Messages are
+ * customer-facing and fixed by Build Specification §4.4.
+ */
+const INVALID_CATEGORY = 'Category must be a positive whole number.';
+
 const productsQuery = z.object({
   search: z
-    .string()
+    .string({ error: 'Search must be given only once.' })
     .trim()
-    .max(100)
+    .max(100, { error: 'Search must be at most 100 characters.' })
     .transform((value) => (value === '' ? undefined : value))
     .optional(),
   categoryId: z
-    .string()
-    .regex(/^[1-9]\d{0,15}$/, { error: 'Must be a positive integer' })
+    .string({ error: 'Category must be given only once.' })
+    .regex(/^[1-9]\d{0,15}$/, { error: INVALID_CATEGORY })
     .transform(Number)
-    .refine(Number.isSafeInteger, { error: 'Must be a positive integer' })
+    .refine(Number.isSafeInteger, { error: INVALID_CATEGORY })
     .optional(),
 });
 

@@ -1,6 +1,6 @@
 # ShopLite – Build Specification
 
-**Version:** 1.6  
+**Version:** 1.7  
 **Status:** Approved functional scope; implementation pending
 
 ## Change log
@@ -14,6 +14,7 @@
 | 1.4 | Checkout price and name snapshot (§3.4.1): captured once at reservation; the snapshot is both the amount charged and the source of the order items. Finalize re-checks availability and stock only. |
 | 1.5 | Phase 4 frontend contract. New §3.6: pages and routes, handling for each kind of 401, `next` parameter validation, cart count as the sum of quantities, stock messages from the API `stock` field only, USD display formatting, checkout result handling, and test selectors by accessible role and label. New §8.4: optional `SHOPLITE_STATIC_DIR`, request handling order, HTML-only frontend fallback, caching rules, security headers, no source maps. §4: the JSON 404 rule now applies to paths under `/api`. |
 | 1.6 | New §4.4: the exact customer-facing error messages for registration and login (validation, duplicate email, invalid credentials). §4.1 and §4.3 refer to it. The validation rules themselves are unchanged. |
+| 1.7 | §4.4 renamed "Customer-facing error messages" and extended with the exact messages for the product query (`search`, `categoryId`) and for cart items (`productId`, `quantity`). The validation rules themselves are unchanged. |
 
 ## 1. Purpose
 
@@ -398,7 +399,7 @@ The API must validate incoming requests and return predictable error responses.
 ### 4.1 Request conventions
 
 - Request and response bodies are JSON (`Content-Type: application/json`). Endpoints without a request body ignore any body sent.
-- Request bodies are validated with Zod. Unknown fields are rejected with **400 VALIDATION_ERROR**. The error message names the first invalid field, in the form `field: message`; it never contains internal details. The exact messages for registration and login are fixed in §4.4.
+- Request bodies are validated with Zod. Unknown fields are rejected with **400 VALIDATION_ERROR**. The error message names the first invalid field, in the form `field: message`; it never contains internal details. The exact messages for registration, login, the product query and cart items are fixed in §4.4.
 - String fields are trimmed before length checks, except `password`, which is used exactly as sent.
 - Email addresses are trimmed and stored as entered; uniqueness and login use the lowercase form.
 - Monetary amounts are integer cents (`priceCents`, `unitPriceCents`, `lineTotalCents`, `totalCents`). Timestamps are ISO-8601 UTC strings.
@@ -463,12 +464,12 @@ Internal fields (password hashes, session data, product and category active flag
 | `POST /auth/login` | `{ email, password }` | 200 `{ "customer": Customer }`, sets the session cookie | 400, 401 UNAUTHENTICATED (same response for unknown email and wrong password; messages: §4.4) |
 | `POST /auth/logout` | – | 204, deletes the session and clears the cookie | 401 |
 | `GET /auth/me` | – | 200 `{ "customer": Customer }` | 401 |
-| `GET /products` | Query: `search` (optional, 1–100 characters after trimming; empty means no search), `categoryId` (optional, positive integer). Other query parameters are ignored; a repeated parameter is a 400. | 200 `{ "products": [Product] }`, ordered by product ID. An unknown or inactive `categoryId` gives an empty list. | 400 |
+| `GET /products` | Query: `search` (optional, 1–100 characters after trimming; empty means no search), `categoryId` (optional, positive integer). Other query parameters are ignored; a repeated parameter is a 400. | 200 `{ "products": [Product] }`, ordered by product ID. An unknown or inactive `categoryId` gives an empty list. | 400 (messages: §4.4) |
 | `GET /products/:id` | – | 200 `{ "product": Product }` | 404 NOT_FOUND (non-existent or unavailable) |
 | `GET /categories` | – | 200 `{ "categories": [Category] }`, ordered by ID | – |
 | `GET /cart` | – | 200 `{ "cart": Cart }` (creates an empty `OPEN` cart if none is current) | 401, 409 CHECKOUT_IN_PROGRESS |
-| `POST /cart/items` | `{ productId, quantity }` | 200 `{ "cart": Cart }` | 400 (also when the resulting quantity would exceed 99), 401, 404 NOT_FOUND, 409 CHECKOUT_IN_PROGRESS |
-| `PATCH /cart/items/:id` | `{ quantity }` | 200 `{ "cart": Cart }` | 400, 401, 404 NOT_FOUND, 409 CHECKOUT_IN_PROGRESS |
+| `POST /cart/items` | `{ productId, quantity }` | 200 `{ "cart": Cart }` | 400 (also when the resulting quantity would exceed 99; messages: §4.4), 401, 404 NOT_FOUND, 409 CHECKOUT_IN_PROGRESS |
+| `PATCH /cart/items/:id` | `{ quantity }` | 200 `{ "cart": Cart }` | 400 (messages: §4.4), 401, 404 NOT_FOUND, 409 CHECKOUT_IN_PROGRESS |
 | `DELETE /cart/items/:id` | – | 200 `{ "cart": Cart }` | 401, 404 NOT_FOUND, 409 CHECKOUT_IN_PROGRESS |
 | `POST /checkout` | `{ fullName, address, city, postalCode, country, cardNumber }` | 201 `{ "order": Order }` | 400, 401, 402 PAYMENT_DECLINED, 409 CHECKOUT_IN_PROGRESS / CART_EMPTY / PRODUCT_UNAVAILABLE / INSUFFICIENT_STOCK, 500 (§3.4.3) |
 | `GET /orders` | – | 200 `{ "orders": [OrderSummary] }`, newest first | 401 |
@@ -476,7 +477,7 @@ Internal fields (password hashes, session data, product and category active flag
 
 All paths are under `/api/v1`. `cardNumber` must exactly match a predefined test card (digits only, no spaces). Checkout for a customer with no current cart returns **409 CART_EMPTY** and does not create a cart.
 
-### 4.4 Authentication error messages
+### 4.4 Customer-facing error messages
 
 These messages are part of the contract. They are written for customers, and the browser application shows them as received (§3.6.4). For a validation error, the client attaches the text after `field: ` to that field; it does not repeat the rules.
 
@@ -500,6 +501,27 @@ These messages are part of the contract. They are written for customers, and the
 | `email` over 254 characters after trimming | `email: Email must be at most 254 characters.` |
 | `password` missing, not a string, or empty | `password: Password is required.` |
 
+**`GET /products`: 400 VALIDATION_ERROR** (query parameters)
+
+| Condition | `message` |
+|---|---|
+| `search` over 100 characters after trimming | `search: Search must be at most 100 characters.` |
+| `search` given more than once | `search: Search must be given only once.` |
+| `categoryId` empty, or not a positive whole number within the safe-integer range | `categoryId: Category must be a positive whole number.` |
+| `categoryId` given more than once | `categoryId: Category must be given only once.` |
+
+`search` is checked before `categoryId`. An unknown or inactive `categoryId` is not an error: it gives an empty list (§4.3).
+
+**`POST /cart/items` and `PATCH /cart/items/:id`: 400 VALIDATION_ERROR** (request body)
+
+| Condition | `message` |
+|---|---|
+| `productId` (POST only) missing, not a number, not a whole number, 0 or less, or above 2^53 − 1 | `productId: Product ID must be a positive whole number.` |
+| `quantity` missing, not a number, not a whole number, or outside 1–99 | `quantity: Quantity must be a whole number from 1 to 99.` |
+| POST: the cart's quantity for that product plus `quantity` would exceed 99 | `quantity: The resulting quantity would exceed 99.` |
+
+`productId` is checked before `quantity`. A valid `productId` for a missing or unavailable product is not a validation error; it is **404 NOT_FOUND** (§3.3).
+
 **Other authentication errors**
 
 | Response | `message` |
@@ -508,7 +530,7 @@ These messages are part of the contract. They are written for customers, and the
 | Login, 401 UNAUTHENTICATED (unknown email or wrong password) | `Invalid email or password.` |
 
 Rules:
-- Fields are checked in the order `firstName`, `lastName`, `email`, `password`. Only the first failing field is reported.
+- Registration fields are checked in the order `firstName`, `lastName`, `email`, `password`. Only the first failing field is reported.
 - Messages never contain the submitted values, passwords included.
 - Bodies that aren't valid requests at all (malformed JSON, a body that isn't an object, unknown fields) also return 400 VALIDATION_ERROR. Their messages are not fixed by this section.
 - Validation messages for other endpoints are not fixed by the contract unless the specification states them.

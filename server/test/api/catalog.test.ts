@@ -175,3 +175,38 @@ describe('GET /api/v1/categories', () => {
     expect(bodyOf<{ categories: unknown[] }>(await get('/categories')).categories).toEqual([{ id: 2, name: 'Home & Kitchen' }]);
   });
 });
+
+describe('catalogue validation messages (§4.4)', () => {
+  const SEARCH = 'search: Search must be at most 100 characters.';
+  const CATEGORY = 'categoryId: Category must be a positive whole number.';
+
+  it.each([
+    [`search=${'a'.repeat(101)}`, SEARCH],
+    [`search=${encodeURIComponent(` ${'a'.repeat(101)} `)}`, SEARCH],
+    ['search=a&search=b', 'search: Search must be given only once.'],
+    ['categoryId=abc', CATEGORY],
+    ['categoryId=0', CATEGORY],
+    ['categoryId=-1', CATEGORY],
+    ['categoryId=1.5', CATEGORY],
+    ['categoryId=', CATEGORY],
+    ['categoryId=99999999999999999', CATEGORY],
+    ['categoryId=1&categoryId=2', 'categoryId: Category must be given only once.'],
+  ])('GET /products?%s -> %j', async (query, message) => {
+    const res = await get(`/products?${query}`);
+
+    expect(res.status).toBe(400);
+    expect(bodyOf(res)).toEqual({ error: { code: 'VALIDATION_ERROR', message } });
+  });
+
+  it('accepts a search of exactly 100 characters after trimming', async () => {
+    const res = await get(`/products?search=${encodeURIComponent(` ${'a'.repeat(100)} `)}`);
+
+    expect(res.status).toBe(200);
+  });
+
+  it('reports search before categoryId', async () => {
+    const res = await get(`/products?search=${'a'.repeat(101)}&categoryId=abc`);
+
+    expect(bodyOf(res)).toEqual({ error: { code: 'VALIDATION_ERROR', message: SEARCH } });
+  });
+});

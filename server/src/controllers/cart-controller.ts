@@ -5,10 +5,22 @@ import { parsePathId, parseWith } from '../http/validation.ts';
 import { currentCustomerId } from '../middleware/require-auth.ts';
 import { MAX_CART_QUANTITY, type CartService } from '../services/cart-service.ts';
 
-const quantity = z.number().int().min(1).max(MAX_CART_QUANTITY);
+/* Customer-facing messages, fixed by Build Specification §4.4. The rules are unchanged. */
+const INVALID_QUANTITY = `Quantity must be a whole number from 1 to ${String(MAX_CART_QUANTITY)}.`;
+const INVALID_PRODUCT_ID = 'Product ID must be a positive whole number.';
+
+const quantity = z
+  .number({ error: INVALID_QUANTITY })
+  .int({ error: INVALID_QUANTITY })
+  .min(1, { error: INVALID_QUANTITY })
+  .max(MAX_CART_QUANTITY, { error: INVALID_QUANTITY });
 
 const addItemSchema = z.strictObject({
-  productId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  productId: z
+    .number({ error: INVALID_PRODUCT_ID })
+    .int({ error: INVALID_PRODUCT_ID })
+    .positive({ error: INVALID_PRODUCT_ID })
+    .max(Number.MAX_SAFE_INTEGER, { error: INVALID_PRODUCT_ID }),
   quantity,
 });
 
