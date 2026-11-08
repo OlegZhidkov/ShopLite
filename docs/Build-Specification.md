@@ -1,6 +1,6 @@
 # ShopLite – Build Specification
 
-**Version:** 1.4  
+**Version:** 1.5  
 **Status:** Approved functional scope; implementation pending
 
 ## Change log
@@ -12,6 +12,7 @@
 | 1.2 | Product availability rule (§3.2.1): a product is available only when both the product and its category are active. Applies to listings, product detail, search, category filters, adding to the cart and checkout. Unavailable products remain in the database, and historical order items remain readable. |
 | 1.3 | Phase 3 pre-implementation clarifications: API request conventions and response contracts (§4.1–§4.3), session cookie name and attributes, registration starts a session, approved country list, checkout failure handling and recovery (§3.4.3), single database connection per server process, test database initialization (§7.1). |
 | 1.4 | Checkout price and name snapshot (§3.4.1): captured once at reservation; the snapshot is both the amount charged and the source of the order items. Finalize re-checks availability and stock only. |
+| 1.5 | Phase 4 frontend contract. New §3.6: pages and routes, handling for each kind of 401, `next` parameter validation, cart count as the sum of quantities, stock messages from the API `stock` field only, USD display formatting, checkout result handling, and test selectors by accessible role and label. New §8.4: optional `SHOPLITE_STATIC_DIR`, request handling order, HTML-only frontend fallback, caching rules, security headers, no source maps. §4: the JSON 404 rule now applies to paths under `/api`. |
 
 ## 1. Purpose
 
@@ -260,6 +261,78 @@ Rules:
 - Order items must preserve the product name and price at purchase time.
 - Order totals must be consistent with their item snapshots.
 
+### 3.6 Browser application
+
+The browser application is a React single-page application. It uses the API (§4) as its only source of truth: every price, total, stock level, availability flag and order detail it shows comes from an API response. The client never computes totals, stock or prices.
+
+#### 3.6.1 Pages and routes
+
+| Route | Page | Access |
+|---|---|---|
+| `/` | Product catalogue: product list, search box and category filter. Search and filter are kept in the URL query (`?search=…&categoryId=…`), so results can be bookmarked and the back button works. | Public |
+| `/products/:id` | Product details, with a quantity (1–99) and an "Add to cart" action. | Public |
+| `/register` | Registration form. | Public |
+| `/login` | Login form. | Public |
+| `/cart` | Shopping cart: change quantities, remove items, totals. | Protected |
+| `/checkout` | Checkout: shipping details, country, card number. | Protected |
+| `/orders/:id/confirmation` | Order confirmation. Loads the order from `GET /orders/:id`, so it also works after a page reload. | Protected |
+| `/orders` | Order history. | Protected |
+| `/orders/:id` | Order details. | Protected |
+| any other path | "Page not found". | Public |
+
+A header on every page shows the store name and links to the catalogue, the cart (with the cart count) and the order history. It also shows either the login and register links, or the customer's name and a logout action.
+
+There is no admin UI (§9).
+
+#### 3.6.2 Authentication state and HTTP 401
+
+The session exists only in the HTTP-only cookie (§3.1). The client never stores session tokens or business data in `localStorage`, `sessionStorage` or other browser storage.
+
+On application start, the client calls `GET /auth/me` once. Each kind of 401 is handled differently:
+
+| Situation | Behaviour |
+|---|---|
+| `GET /auth/me` at start returns 401 | The visitor is anonymous. No redirect: public pages render normally. |
+| A protected route is opened while anonymous | Redirect to `/login?next=<intended path and query>` before any protected content renders. While the initial `GET /auth/me` is pending, protected routes show a loading state, not their content. |
+| `POST /auth/login` returns 401 | Show the API's error message ("Invalid email or password.") on the login form. Stay on the login page. No redirect and no change to the `next` parameter. |
+| Any other API request returns 401 (for example, the session expired) | Clear the authenticated state, then redirect to `/login?next=<current path and query>`. |
+| `POST /auth/logout` returns 401 | The session had already ended. Treat it as a successful logout. |
+
+After a successful login or registration, the client loads the customer and the cart count, then navigates to the validated `next` path, or to `/` if there is none. A logged-in customer who opens `/login` or `/register` is sent to the validated `next` path, or to `/`. After logout, the client clears the authenticated state and navigates to `/`.
+
+#### 3.6.3 The `next` parameter
+
+The `next` value is used only if it is a safe, same-origin application path. All of these must hold:
+
+- It starts with a single `/`. It does not start with `//` or `/\`, and it contains no backslash and no control characters.
+- It is not an absolute URL and has no scheme (for example `https:` or `javascript:`).
+- When it is resolved against the current origin, the result has the same origin.
+- Its path is not `/login` or `/register`. This prevents redirect loops.
+
+If any check fails, the client ignores the value and uses `/`. When the client redirects to login, `next` carries the intended path and query string, URL-encoded, so filters and search terms are kept.
+
+#### 3.6.4 Page behaviour
+
+- **Money:** amounts are integer cents in all API data. The client formats them only for display, as US dollars (for example, `2499` displays as `$24.99`).
+- **Cart count:** the header shows `Cart.itemCount`, which is the sum of item quantities, not the number of distinct lines. For example, two lines with quantities 2 and 3 show 5. It is refreshed after every cart change, after login, registration and logout, and after checkout. An anonymous visitor sees no count. If the cart cannot be loaded (for example, 409 CHECKOUT_IN_PROGRESS), the header keeps the last known count.
+- **Stock messages:**
+  - These messages use only the `stock` field from the API (Product and CartItem, §4.2). The client never derives stock.
+  - **Product details** shows the current stock or "Out of stock". Adding to the cart is still allowed, because cart quantities may exceed stock and stock is validated at checkout (§3.3).
+  - **The cart** shows "Only N in stock" on any item whose quantity is greater than its `stock`, and "Out of stock" when `stock` is 0.
+- **Unavailable cart items:** an item with `"available": false` is marked unavailable and can still be removed. While the cart contains one, the cart page explains why checkout is blocked, and the checkout action is disabled. The server still enforces this rule (409 PRODUCT_UNAVAILABLE).
+- **Checkout form:**
+  - The country field is a list of the approved countries (§3.4), shown by name and sent as the code.
+  - The client does not repeat the server's validation rules beyond marking required fields. Server 400 messages are shown on the form.
+  - The submit control is disabled while the request is in flight. This prevents accidental double submission; preventing duplicate orders remains the server's job (§3.4.1).
+- **Checkout results:**
+  - **201:** the client navigates to `/orders/:id/confirmation`.
+  - **402 PAYMENT_DECLINED:** a "payment declined" message is shown. The shipping details stay filled in, the card number is cleared, and the customer can try again.
+  - **409 CART_EMPTY, PRODUCT_UNAVAILABLE or INSUFFICIENT_STOCK:** the API message is shown with a link back to the cart.
+  - **409 CHECKOUT_IN_PROGRESS:** a "checkout already in progress" message is shown.
+  - **500:** a generic error is shown.
+- **Errors in general:** the client shows the `message` from the standard error structure (§4). For a 500 response or a network failure, it shows a generic message. It never shows stack traces or internal details.
+- **Accessibility:** semantic HTML, a visible label for every form control, and error messages announced to screen readers (`role="alert"`). The client's own tests select elements by role, label and accessible name. `data-testid` attributes are not used unless an element cannot be reliably selected through its accessible interface.
+
 ## 4. API
 
 Use REST endpoints under `/api/v1`.
@@ -286,7 +359,7 @@ Use REST endpoints under `/api/v1`.
 
 `GET /api/v1/categories` returns only active categories that contain at least one active product. It supports the category filter in the UI.
 
-Any route not listed returns 404 with the standard error structure.
+Any path under `/api` that is not listed returns 404 with the standard error structure, for every method and every `Accept` header. Paths outside `/api` belong to the frontend (§8.4).
 
 Use standard HTTP status codes, including 200, 201, 204, 400, 401, 403, 404 and 409.
 
@@ -548,7 +621,7 @@ Automated server tests never use the evaluator's databases, snapshots or `SHOPLI
 - Application runs locally.
 - One server process per evaluation run.
 - SQLite busy timeout: 5 seconds.
-- Express serves the production-built frontend.
+- Express serves the production-built frontend (§8.4).
 - Provide a simple health endpoint (`GET /api/v1/health`).
 - Provide startup and shutdown instructions.
 - Provide useful server logs.
@@ -578,6 +651,41 @@ Rules:
 - Migrations, seed data, database tools, snapshots and manifests are never part of the candidate release.
 - Candidate API documentation is a separate document written for candidates. It must not reveal the existence, nature or count of seeded defects.
 - Automated keyword scanning of candidate materials may be used as an additional check only; it is not a security control on its own. Release contents are verified against the allowlist and reviewed by the evaluator.
+
+### 8.4 Frontend serving
+
+**Configuration:** `SHOPLITE_STATIC_DIR` is optional.
+
+- **When it is set:** it names the directory containing the production frontend build. It is resolved to an absolute path at startup. The server refuses to start, with a clear message and exit code 1, if the value is empty, is not a directory, or the directory has no `index.html`.
+- **When it is not set:** the server runs in API-only mode. All non-API paths return 404 with the standard error structure. During development, the Vite dev server serves the frontend and forwards `/api` requests to the API server.
+
+**Request handling order** (production):
+
+1. **Security headers** are set on every response, including API responses, errors and static files:
+   - `Content-Security-Policy: default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'`
+   - `X-Content-Type-Options: nosniff`
+   - `X-Frame-Options: DENY`
+   - `Referrer-Policy: same-origin`
+2. **API routes** (`/api/v1/...`). API responses carry `Cache-Control: no-store`.
+3. **Unknown `/api` paths** return a JSON 404 (§4). They never reach the static files or the fallback.
+4. **Static files** from `SHOPLITE_STATIC_DIR`. No directory listings and no dotfiles.
+5. **Frontend fallback:** the server returns `index.html` with status 200 only when all of these are true:
+   - the method is GET or HEAD;
+   - the path is outside `/api` and outside `/assets/`;
+   - no static file matched;
+   - the `Accept` header includes `text/html`.
+
+   Unknown frontend routes are therefore handled by the client's "Page not found" page. Anything else that is not found returns 404, never `index.html`. This includes a missing JavaScript or CSS file, a request without `Accept: text/html`, and any non-GET method.
+
+**Caching:**
+
+| Response | `Cache-Control` |
+|---|---|
+| Content-hashed build assets (`/assets/*`, file names containing a content hash) | `public, max-age=31536000, immutable` |
+| `index.html`, whether served directly or as the fallback | `no-store` |
+| Any other static file | `no-cache` |
+
+**Build:** the production frontend build contains no source maps: no `.map` files and no `sourceMappingURL` comments.
 
 ## 9. Explicit Exclusions
 
@@ -616,3 +724,8 @@ The clean baseline must demonstrate:
 19. Cart and checkout requests while the cart is `CHECKING_OUT` return 409 CHECKOUT_IN_PROGRESS and never create a second cart.
 20. After a successful checkout, the `CHECKED_OUT` cart is retained and the next cart access returns a new empty `OPEN` cart.
 21. The categories endpoint returns only active categories containing active products.
+22. The browser application provides every page in §3.6.1. Prices, totals, stock and availability are shown only from API data.
+23. Protected pages redirect anonymous visitors to login and, after login, return them to the intended path and query. Unsafe or looping `next` values fall back to `/`. A failed login stays on the login form with the error message.
+24. The header cart count equals the sum of item quantities.
+25. In production, Express serves the frontend following §8.4: request handling order, an HTML-only fallback, `no-store` on `index.html`, immutable caching for hashed assets only, and security headers on every response. Unknown `/api` paths return a JSON 404, and a missing asset returns 404, never `index.html`.
+26. The production frontend build contains no source maps.
