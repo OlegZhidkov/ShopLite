@@ -1,4 +1,14 @@
-import type { ApiErrorBody, Cart, Category, Customer, LoginInput, Product, RegisterInput } from './types.ts';
+import type {
+  ApiErrorBody,
+  Cart,
+  Category,
+  CheckoutInput,
+  Customer,
+  LoginInput,
+  Order,
+  Product,
+  RegisterInput,
+} from './types.ts';
 
 /**
  * HTTP client for the ShopLite API (Build Specification §3.6.2, §4).
@@ -59,6 +69,10 @@ export interface ApiClient {
   /** `quantity` is sent as given; null means the field was left empty. The server validates it. */
   updateCartItem(itemId: number, quantity: number | null): Promise<Cart>;
   removeCartItem(itemId: number): Promise<Cart>;
+  /** Sent once, never retried (a repeat could place a second order). */
+  checkout(input: CheckoutInput): Promise<Order>;
+  /** `id` is the raw route parameter; it is encoded exactly once (see `encodePathSegment`). */
+  getOrder(id: string, signal?: AbortSignal): Promise<Order>;
 }
 
 export interface ProductQuery {
@@ -76,6 +90,17 @@ const DOT_SEGMENT = /^(?:\.|%2e){1,2}$/i;
 
 export function encodePathSegment(value: string): string {
   return encodeURIComponent(value).replace(/\./g, '%2E');
+}
+
+/**
+ * "." and ".." would be resolved as dot segments by fetch even when
+ * percent-encoded (the URL standard treats %2E like "."), leaving the
+ * resource path. They can never be IDs: answer as the server would.
+ */
+function rejectDotSegment(id: string): void {
+  if (DOT_SEGMENT.test(id)) {
+    throw new ApiError(404, 'NOT_FOUND', 'Resource not found.');
+  }
 }
 
 export interface ApiClientOptions {
@@ -232,12 +257,7 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
       return body.categories;
     },
     async getProduct(id, signal) {
-      // "." and ".." would be resolved as dot segments by fetch even when
-      // percent-encoded (the URL standard treats %2E like "."), leaving the
-      // products path. They can never be product IDs: answer as the server would.
-      if (DOT_SEGMENT.test(id)) {
-        throw new ApiError(404, 'NOT_FOUND', 'Resource not found.');
-      }
+      rejectDotSegment(id);
       const body = (await request('GET', `/products/${encodePathSegment(id)}`, { signal, unauthorized: 'local' })) as {
         product: Product;
       };
@@ -256,6 +276,17 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
       const path = `/cart/items/${encodePathSegment(String(itemId))}`;
       const body = (await request('DELETE', path, { unauthorized: 'notify' })) as { cart: Cart };
       return body.cart;
+    },
+    async checkout(input) {
+      const body = (await request('POST', '/checkout', { body: input, unauthorized: 'notify' })) as { order: Order };
+      return body.order;
+    },
+    async getOrder(id, signal) {
+      rejectDotSegment(id);
+      const body = (await request('GET', `/orders/${encodePathSegment(id)}`, { signal, unauthorized: 'notify' })) as {
+        order: Order;
+      };
+      return body.order;
     },
   };
 }

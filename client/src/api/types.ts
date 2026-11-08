@@ -86,6 +86,17 @@ export interface Order {
   readonly items: readonly OrderItem[];
 }
 
+/** POST /checkout body (§3.4). Every value is sent as typed; the server validates it. */
+export interface CheckoutInput {
+  readonly fullName: string;
+  readonly address: string;
+  readonly city: string;
+  readonly postalCode: string;
+  /** An approved country code (§3.4), or '' when none was chosen. */
+  readonly country: string;
+  readonly cardNumber: string;
+}
+
 /** The standard error structure (§4). */
 export interface ApiErrorBody {
   readonly error: { readonly code: string; readonly message: string };

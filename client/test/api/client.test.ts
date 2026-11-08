@@ -8,7 +8,7 @@ import {
   NETWORK_ERROR_MESSAGE,
   type ApiClient,
 } from '../../src/api/client.ts';
-import { ALICE, API, cartWith, createFakeServer, errorBody, UNAUTHENTICATED, type FakeServer } from '../helpers/fake-server.ts';
+import { ALICE, API, cartWith, createFakeServer, errorBody, order, UNAUTHENTICATED, type FakeServer } from '../helpers/fake-server.ts';
 
 let server: FakeServer;
 let api: ApiClient;
@@ -323,6 +323,69 @@ describe('cart item changes', () => {
     server.on(method, '/cart/items/7', UNAUTHENTICATED);
 
     await apiError(call());
+    expect(unauthorized).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('checkout and orders', () => {
+  const INPUT = {
+    fullName: ' Robin ',
+    address: '9 Lantern Lane',
+    city: 'Bramble',
+    postalCode: 'br4 2qq',
+    country: 'IE',
+    cardNumber: '4111 1111 1111 1111',
+  };
+
+  it('checkout POSTs the input exactly as given and returns the order', async () => {
+    server.on('POST', '/checkout', { status: 201, body: { order: order(7) } });
+
+    await expect(api.checkout(INPUT)).resolves.toEqual(order(7));
+    expect(server.requests[0]).toMatchObject({ method: 'POST', rawUrl: `${API}/checkout`, body: INPUT });
+    expect(headersOf(server.requests[0]?.init ?? {}).get('Content-Type')).toBe('application/json');
+  });
+
+  it('checkout is sent once, even when it fails', async () => {
+    server.on('POST', '/checkout', () => Promise.reject(new TypeError('Failed to fetch')));
+
+    expect((await apiError(api.checkout(INPUT))).code).toBe('NETWORK_ERROR');
+    expect(server.count('POST', '/checkout')).toBe(1);
+  });
+
+  it('checkout 401 notifies the unauthorized listeners', async () => {
+    server.on('POST', '/checkout', UNAUTHENTICATED);
+
+    await apiError(api.checkout(INPUT));
+    expect(unauthorized).toHaveBeenCalledTimes(1);
+  });
+
+  it('getOrder GETs the order by id and returns it', async () => {
+    server.on('GET', '/orders/7', { status: 200, body: { order: order(7) } });
+
+    await expect(api.getOrder('7')).resolves.toEqual(order(7));
+    expect(server.requests[0]).toMatchObject({ method: 'GET', rawUrl: `${API}/orders/7` });
+  });
+
+  it.each([
+    ['a/b', `${API}/orders/a%2Fb`],
+    ['7?x=1', `${API}/orders/7%3Fx%3D1`],
+    ['%2F', `${API}/orders/%252F`],
+    ['1.5', `${API}/orders/1%2E5`],
+  ])('getOrder encodes %j exactly once', async (id, url) => {
+    await apiError(api.getOrder(id));
+    expect(server.requests[0]?.rawUrl).toBe(url);
+  });
+
+  it.each(['.', '..', '%2e', '%2E%2e'])('getOrder answers %j with 404 without a request', async (id) => {
+    const err = await apiError(api.getOrder(id));
+    expect(err.status).toBe(404);
+    expect(server.requests).toHaveLength(0);
+  });
+
+  it('getOrder 401 notifies the unauthorized listeners', async () => {
+    server.on('GET', '/orders/7', UNAUTHENTICATED);
+
+    await apiError(api.getOrder('7'));
     expect(unauthorized).toHaveBeenCalledTimes(1);
   });
 });

@@ -118,14 +118,16 @@ main {
   gap: 0.25rem;
 }
 
-.field input {
+.field input,
+.field select {
   font: inherit;
   padding: 0.45rem 0.6rem;
   border: 1px solid var(--color-border);
   border-radius: 6px;
 }
 
-.field input[aria-invalid='true'] {
+.field input[aria-invalid='true'],
+.field select[aria-invalid='true'] {
   border-color: var(--color-error);
 }
 
@@ -279,4 +281,75 @@ main {
     border-bottom: 1px solid var(--color-border);
     padding: 0.5rem 0;
   }
+}
+
+.checkout-layout {
+  display: grid;
+  gap: calc(var(--space) * 2);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+}
+
+@media (max-width: 48rem) {
+  .checkout-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.order-summary p {
+  margin: 0.25rem 0;
+}
+
+.checkout-form {
+  display: grid;
+  gap: var(--space);
+  justify-items: stretch;
+}
+
+.checkout-form fieldset {
+  display: grid;
+  gap: var(--space);
+  margin: 0;
+  padding: var(--space);
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+}
+
+.checkout-form legend {
+  font-weight: 600;
+  padding: 0 0.25rem;
+}
+
+.checkout-form fieldset p,
+.checkout-form .error p {
+  margin: 0;
+}
+
+.checkout-form button[type='submit'] {
+  justify-self: start;
+}
+
+.order-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.25rem var(--space);
+}
+
+.order-facts dt {
+  font-weight: 600;
+}
+
+.order-facts dd {
+  margin: 0;
+}
+
+.order-confirmation address {
+  display: grid;
+  font-style: normal;
+}
+
+.next-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space);
 }

@@ -10,7 +10,7 @@ const PROTECTED = [
   ['/checkout', 'Checkout'],
   ['/orders', 'Order history'],
   ['/orders/7', 'Order details'],
-  ['/orders/7/confirmation', 'Order confirmation'],
+  ['/orders/7/confirmation', 'Order not found'],
 ] as const;
 
 describe('anonymous visitors', () => {

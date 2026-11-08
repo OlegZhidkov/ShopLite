@@ -1,4 +1,4 @@
-import type { Cart, CartItem, Category, Customer, Product } from '../../src/api/types.ts';
+import type { Cart, CartItem, Category, Customer, Order, Product } from '../../src/api/types.ts';
 
 /**
  * An in-memory stand-in for the ShopLite API at the fetch level. The real API
@@ -102,6 +102,27 @@ export function cartItem(id: number, quantity: number, overrides: Partial<CartIt
 export function cartWith(itemCount: number, items: CartItem[] = []): { cart: Cart } {
   return {
     cart: { id: 10, items, itemCount, totalCents: items.reduce((sum, item) => sum + item.lineTotalCents, 0) },
+  };
+}
+
+/**
+ * An Order response. The defaults are deliberately unlike the seed data and
+ * the test cards, so a page that hard-codes any value fails its tests.
+ */
+export function order(id: number, overrides: Partial<Order> = {}): Order {
+  return {
+    id,
+    orderNumber: `SL-${String(id).padStart(6, '0')}`,
+    status: 'CONFIRMED',
+    totalCents: 4321,
+    createdAt: '2026-03-04T17:05:00.000Z',
+    shipping: { fullName: 'Robin Quill', address: '9 Lantern Lane', city: 'Bramble', postalCode: 'BR4 2QQ', country: 'IE' },
+    cardLast4: '7319',
+    items: [
+      { id: 31, productId: 4, productName: 'Desk Lamp', unitPriceCents: 1500, quantity: 2, lineTotalCents: 3000 },
+      { id: 32, productId: 8, productName: 'Notebook', unitPriceCents: 1321, quantity: 1, lineTotalCents: 1321 },
+    ],
+    ...overrides,
   };
 }
 

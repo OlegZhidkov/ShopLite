@@ -4,6 +4,7 @@ import { useApi } from '../api/ApiContext.tsx';
 import { ApiError, errorMessage, isUnauthenticated } from '../api/client.ts';
 import type { Cart, CartItem } from '../api/types.ts';
 import { useCartCount } from '../cart/CartCountProvider.tsx';
+import { itemsLabel, UNAVAILABLE_NOTICE } from '../cart/cart-text.ts';
 import { useDocumentTitle } from '../lib/document-title.ts';
 import { formErrorFrom } from '../lib/form-errors.ts';
 import { formatCents } from '../lib/money.ts';
@@ -22,16 +23,11 @@ import { useApiResource } from '../lib/use-api-resource.ts';
 
 const MISSING = 'This item is no longer in your cart.';
 const NOT_REFRESHED = 'The cart could not be refreshed; the items shown may be out of date.';
-const UNAVAILABLE_NOTICE = 'Some items are no longer available. Remove them to continue to checkout.';
 
 interface PageError {
   readonly message: string;
   /** Shown when the cart on screen could not be reconciled with the server. */
   readonly refreshFailed: boolean;
-}
-
-function itemsLabel(count: number): string {
-  return count === 1 ? '1 item' : `${String(count)} items`;
 }
 
 function stockMessage(item: CartItem): string | null {
