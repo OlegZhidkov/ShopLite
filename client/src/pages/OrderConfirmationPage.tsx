@@ -1,13 +1,11 @@
-import { useId } from 'react';
 import { Link, useParams } from 'react-router';
 import { useApi } from '../api/ApiContext.tsx';
 import { ApiError, errorMessage, isUnauthenticated } from '../api/client.ts';
 import type { Order } from '../api/types.ts';
-import { countryName } from '../lib/countries.ts';
-import { formatDateTime } from '../lib/dates.ts';
 import { useDocumentTitle } from '../lib/document-title.ts';
-import { formatCents } from '../lib/money.ts';
 import { useApiResource } from '../lib/use-api-resource.ts';
+import { OrderDetails } from '../orders/OrderDetails.tsx';
+import { OrderNotFound } from '../orders/OrderNotFound.tsx';
 
 /**
  * Order confirmation (Build Specification §3.5, §3.6.1). Loaded from
@@ -15,84 +13,13 @@ import { useApiResource } from '../lib/use-api-resource.ts';
  * from the order the API returns; nothing is computed or remembered.
  */
 
-/** An unexpected status is shown as received. */
-const STATUS_LABELS: Readonly<Partial<Record<string, string>>> = {
-  PENDING: 'Pending',
-  CONFIRMED: 'Confirmed',
-  CANCELLED: 'Cancelled',
-};
-
 function OrderConfirmation({ order }: { readonly order: Order }) {
-  const detailsId = useId();
-  const shippingId = useId();
-  const { shipping } = order;
-
   return (
-    <section className="order-confirmation">
+    <section className="order-view">
       <h1>Thank you for your order</h1>
-      <section aria-labelledby={detailsId}>
-        <h2 id={detailsId}>Order details</h2>
-        <dl className="order-facts">
-          <dt>Order number</dt>
-          <dd>{order.orderNumber}</dd>
-          <dt>Status</dt>
-          <dd>{STATUS_LABELS[order.status] ?? order.status}</dd>
-          <dt>Placed on</dt>
-          <dd>
-            <time dateTime={order.createdAt}>{formatDateTime(order.createdAt)}</time>
-          </dd>
-          <dt>Payment</dt>
-          <dd>Card ending in {order.cardLast4}</dd>
-        </dl>
-        <table className="cart-table">
-          <caption>Items in this order</caption>
-          <thead>
-            <tr>
-              <th scope="col">Product</th>
-              <th scope="col">Unit price</th>
-              <th scope="col">Quantity</th>
-              <th scope="col">Line total</th>
-            </tr>
-          </thead>
-          <tbody>
-            {order.items.map((item) => (
-              <tr key={item.id}>
-                <th scope="row">{item.productName}</th>
-                <td>{formatCents(item.unitPriceCents)}</td>
-                <td>{item.quantity}</td>
-                <td>{formatCents(item.lineTotalCents)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <p className="price">Total: {formatCents(order.totalCents)}</p>
-      </section>
-      <section aria-labelledby={shippingId}>
-        <h2 id={shippingId}>Shipping address</h2>
-        <address>
-          <span>{shipping.fullName}</span>
-          <span>{shipping.address}</span>
-          <span>
-            {shipping.city} {shipping.postalCode}
-          </span>
-          <span>{countryName(shipping.country)}</span>
-        </address>
-      </section>
+      <OrderDetails order={order} />
       <p className="next-steps">
         <Link to="/orders">View your orders</Link> <Link to="/">Continue shopping</Link>
-      </p>
-    </section>
-  );
-}
-
-function OrderNotFound() {
-  useDocumentTitle('Order not found');
-  return (
-    <section>
-      <h1>Order not found</h1>
-      <p>We couldn’t find this order.</p>
-      <p>
-        <Link to="/orders">View your orders</Link>
       </p>
     </section>
   );

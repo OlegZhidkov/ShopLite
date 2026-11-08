@@ -359,6 +359,24 @@ describe('checkout and orders', () => {
     expect(unauthorized).toHaveBeenCalledTimes(1);
   });
 
+  it('listOrders GETs /orders and returns the list as received', async () => {
+    const orders = [
+      { id: 2, orderNumber: 'SL-000002', status: 'CONFIRMED', totalCents: 10, itemCount: 1, createdAt: '2026-01-02T10:00:00.000Z' },
+      { id: 9, orderNumber: 'SL-000009', status: 'CONFIRMED', totalCents: 20, itemCount: 2, createdAt: '2026-01-03T10:00:00.000Z' },
+    ];
+    server.on('GET', '/orders', { status: 200, body: { orders } });
+
+    await expect(api.listOrders()).resolves.toEqual(orders);
+    expect(server.requests[0]).toMatchObject({ method: 'GET', rawUrl: `${API}/orders` });
+  });
+
+  it('listOrders 401 notifies the unauthorized listeners', async () => {
+    server.on('GET', '/orders', UNAUTHENTICATED);
+
+    await apiError(api.listOrders());
+    expect(unauthorized).toHaveBeenCalledTimes(1);
+  });
+
   it('getOrder GETs the order by id and returns it', async () => {
     server.on('GET', '/orders/7', { status: 200, body: { order: order(7) } });
 

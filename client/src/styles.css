@@ -343,7 +343,7 @@ main {
   margin: 0;
 }
 
-.order-confirmation address {
+.order-view address {
   display: grid;
   font-style: normal;
 }

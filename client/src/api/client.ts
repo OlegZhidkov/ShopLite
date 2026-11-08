@@ -6,6 +6,7 @@ import type {
   Customer,
   LoginInput,
   Order,
+  OrderSummary,
   Product,
   RegisterInput,
 } from './types.ts';
@@ -71,6 +72,8 @@ export interface ApiClient {
   removeCartItem(itemId: number): Promise<Cart>;
   /** Sent once, never retried (a repeat could place a second order). */
   checkout(input: CheckoutInput): Promise<Order>;
+  /** The customer's orders, in the API's order (newest first); never re-sorted. */
+  listOrders(signal?: AbortSignal): Promise<OrderSummary[]>;
   /** `id` is the raw route parameter; it is encoded exactly once (see `encodePathSegment`). */
   getOrder(id: string, signal?: AbortSignal): Promise<Order>;
 }
@@ -280,6 +283,10 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     async checkout(input) {
       const body = (await request('POST', '/checkout', { body: input, unauthorized: 'notify' })) as { order: Order };
       return body.order;
+    },
+    async listOrders(signal) {
+      const body = (await request('GET', '/orders', { signal, unauthorized: 'notify' })) as { orders: OrderSummary[] };
+      return body.orders;
     },
     async getOrder(id, signal) {
       rejectDotSegment(id);

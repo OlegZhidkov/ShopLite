@@ -8,14 +8,14 @@ import { CheckoutPage } from './pages/CheckoutPage.tsx';
 import { LoginPage } from './pages/LoginPage.tsx';
 import { NotFoundPage } from './pages/NotFoundPage.tsx';
 import { OrderConfirmationPage } from './pages/OrderConfirmationPage.tsx';
-import { PlaceholderPage } from './pages/PlaceholderPage.tsx';
+import { OrderDetailsPage } from './pages/OrderDetailsPage.tsx';
+import { OrderHistoryPage } from './pages/OrderHistoryPage.tsx';
 import { ProductPage } from './pages/ProductPage.tsx';
 import { RegisterPage } from './pages/RegisterPage.tsx';
 
 /**
  * The route table (Build Specification §3.6.1), used by the browser router in
- * production and by a memory router in tests. Placeholder pages are replaced
- * in later Phase 4 steps.
+ * production and by a memory router in tests.
  */
 export const routes: RouteObject[] = [
   {
@@ -36,8 +36,8 @@ export const routes: RouteObject[] = [
             children: [
               { path: 'cart', element: <CartPage /> },
               { path: 'checkout', element: <CheckoutPage /> },
-              { path: 'orders', element: <PlaceholderPage title="Order history" /> },
-              { path: 'orders/:id', element: <PlaceholderPage title="Order details" /> },
+              { path: 'orders', element: <OrderHistoryPage /> },
+              { path: 'orders/:id', element: <OrderDetailsPage /> },
               { path: 'orders/:id/confirmation', element: <OrderConfirmationPage /> },
             ],
           },

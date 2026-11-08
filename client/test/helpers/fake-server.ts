@@ -1,4 +1,4 @@
-import type { Cart, CartItem, Category, Customer, Order, Product } from '../../src/api/types.ts';
+import type { Cart, CartItem, Category, Customer, Order, OrderSummary, Product } from '../../src/api/types.ts';
 
 /**
  * An in-memory stand-in for the ShopLite API at the fetch level. The real API
@@ -122,6 +122,19 @@ export function order(id: number, overrides: Partial<Order> = {}): Order {
       { id: 31, productId: 4, productName: 'Desk Lamp', unitPriceCents: 1500, quantity: 2, lineTotalCents: 3000 },
       { id: 32, productId: 8, productName: 'Notebook', unitPriceCents: 1321, quantity: 1, lineTotalCents: 1321 },
     ],
+    ...overrides,
+  };
+}
+
+/** An OrderSummary response (GET /orders). */
+export function orderSummary(id: number, overrides: Partial<OrderSummary> = {}): OrderSummary {
+  return {
+    id,
+    orderNumber: `SL-${String(id).padStart(6, '0')}`,
+    status: 'CONFIRMED',
+    totalCents: 1000 + id,
+    itemCount: id,
+    createdAt: '2026-03-04T17:05:00.000Z',
     ...overrides,
   };
 }

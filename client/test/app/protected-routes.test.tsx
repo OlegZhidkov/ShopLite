@@ -9,7 +9,7 @@ const PROTECTED = [
   ['/cart', 'Shopping cart'],
   ['/checkout', 'Checkout'],
   ['/orders', 'Order history'],
-  ['/orders/7', 'Order details'],
+  ['/orders/7', 'Order not found'],
   ['/orders/7/confirmation', 'Order not found'],
 ] as const;
 
