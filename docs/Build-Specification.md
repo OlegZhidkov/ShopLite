@@ -1,6 +1,6 @@
 # ShopLite – Build Specification
 
-**Version:** 1.5  
+**Version:** 1.6  
 **Status:** Approved functional scope; implementation pending
 
 ## Change log
@@ -13,6 +13,7 @@
 | 1.3 | Phase 3 pre-implementation clarifications: API request conventions and response contracts (§4.1–§4.3), session cookie name and attributes, registration starts a session, approved country list, checkout failure handling and recovery (§3.4.3), single database connection per server process, test database initialization (§7.1). |
 | 1.4 | Checkout price and name snapshot (§3.4.1): captured once at reservation; the snapshot is both the amount charged and the source of the order items. Finalize re-checks availability and stock only. |
 | 1.5 | Phase 4 frontend contract. New §3.6: pages and routes, handling for each kind of 401, `next` parameter validation, cart count as the sum of quantities, stock messages from the API `stock` field only, USD display formatting, checkout result handling, and test selectors by accessible role and label. New §8.4: optional `SHOPLITE_STATIC_DIR`, request handling order, HTML-only frontend fallback, caching rules, security headers, no source maps. §4: the JSON 404 rule now applies to paths under `/api`. |
+| 1.6 | New §4.4: the exact customer-facing error messages for registration and login (validation, duplicate email, invalid credentials). §4.1 and §4.3 refer to it. The validation rules themselves are unchanged. |
 
 ## 1. Purpose
 
@@ -397,7 +398,7 @@ The API must validate incoming requests and return predictable error responses.
 ### 4.1 Request conventions
 
 - Request and response bodies are JSON (`Content-Type: application/json`). Endpoints without a request body ignore any body sent.
-- Request bodies are validated with Zod. Unknown fields are rejected with **400 VALIDATION_ERROR**. The error message names the first invalid field; it never contains internal details.
+- Request bodies are validated with Zod. Unknown fields are rejected with **400 VALIDATION_ERROR**. The error message names the first invalid field, in the form `field: message`; it never contains internal details. The exact messages for registration and login are fixed in §4.4.
 - String fields are trimmed before length checks, except `password`, which is used exactly as sent.
 - Email addresses are trimmed and stored as entered; uniqueness and login use the lowercase form.
 - Monetary amounts are integer cents (`priceCents`, `unitPriceCents`, `lineTotalCents`, `totalCents`). Timestamps are ISO-8601 UTC strings.
@@ -458,8 +459,8 @@ Internal fields (password hashes, session data, product and category active flag
 | Endpoint | Request | Success | Errors |
 |---|---|---|---|
 | `GET /health` | – | 200 `{"status":"ok"}` | – |
-| `POST /auth/register` | `{ firstName, lastName, email, password }` | 201 `{ "customer": Customer }`, sets the session cookie | 400, 409 EMAIL_ALREADY_REGISTERED |
-| `POST /auth/login` | `{ email, password }` | 200 `{ "customer": Customer }`, sets the session cookie | 400, 401 UNAUTHENTICATED (same response for unknown email and wrong password) |
+| `POST /auth/register` | `{ firstName, lastName, email, password }` | 201 `{ "customer": Customer }`, sets the session cookie | 400, 409 EMAIL_ALREADY_REGISTERED (messages: §4.4) |
+| `POST /auth/login` | `{ email, password }` | 200 `{ "customer": Customer }`, sets the session cookie | 400, 401 UNAUTHENTICATED (same response for unknown email and wrong password; messages: §4.4) |
 | `POST /auth/logout` | – | 204, deletes the session and clears the cookie | 401 |
 | `GET /auth/me` | – | 200 `{ "customer": Customer }` | 401 |
 | `GET /products` | Query: `search` (optional, 1–100 characters after trimming; empty means no search), `categoryId` (optional, positive integer). Other query parameters are ignored; a repeated parameter is a 400. | 200 `{ "products": [Product] }`, ordered by product ID. An unknown or inactive `categoryId` gives an empty list. | 400 |
@@ -474,6 +475,43 @@ Internal fields (password hashes, session data, product and category active flag
 | `GET /orders/:id` | – | 200 `{ "order": Order }` | 401, 404 NOT_FOUND (non-existent or another customer's) |
 
 All paths are under `/api/v1`. `cardNumber` must exactly match a predefined test card (digits only, no spaces). Checkout for a customer with no current cart returns **409 CART_EMPTY** and does not create a cart.
+
+### 4.4 Authentication error messages
+
+These messages are part of the contract. They are written for customers, and the browser application shows them as received (§3.6.4). For a validation error, the client attaches the text after `field: ` to that field; it does not repeat the rules.
+
+**`POST /auth/register`: 400 VALIDATION_ERROR** (first invalid field only)
+
+| Condition (§3.1) | `message` |
+|---|---|
+| `firstName` missing, not a string, or empty after trimming | `firstName: First name is required.` |
+| `firstName` over 50 characters after trimming | `firstName: First name must be at most 50 characters.` |
+| `lastName` missing, not a string, or empty after trimming | `lastName: Last name is required.` |
+| `lastName` over 50 characters after trimming | `lastName: Last name must be at most 50 characters.` |
+| `email` missing, not a string, empty or not a valid address | `email: Enter a valid email address.` |
+| `email` over 254 characters after trimming | `email: Email must be at most 254 characters.` |
+| `password` missing, not a string, or shorter than 8 characters | `password: Password must be at least 8 characters.` |
+
+**`POST /auth/login`: 400 VALIDATION_ERROR**
+
+| Condition | `message` |
+|---|---|
+| `email` missing, not a string, empty or not a valid address | `email: Enter a valid email address.` |
+| `email` over 254 characters after trimming | `email: Email must be at most 254 characters.` |
+| `password` missing, not a string, or empty | `password: Password is required.` |
+
+**Other authentication errors**
+
+| Response | `message` |
+|---|---|
+| Register, 409 EMAIL_ALREADY_REGISTERED | `An account with this email address already exists.` |
+| Login, 401 UNAUTHENTICATED (unknown email or wrong password) | `Invalid email or password.` |
+
+Rules:
+- Fields are checked in the order `firstName`, `lastName`, `email`, `password`. Only the first failing field is reported.
+- Messages never contain the submitted values, passwords included.
+- Bodies that aren't valid requests at all (malformed JSON, a body that isn't an object, unknown fields) also return 400 VALIDATION_ERROR. Their messages are not fixed by this section.
+- Validation messages for other endpoints are not fixed by the contract unless the specification states them.
 
 ## 5. Data Model
 
