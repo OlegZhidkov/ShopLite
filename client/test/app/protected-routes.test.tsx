@@ -21,7 +21,8 @@ describe('anonymous visitors', () => {
       expect(app.location()).toBe(`/login?next=${encodeURIComponent(path)}`);
     });
     expect(app.navigations).toEqual([{ action: 'REPLACE', pathname: '/login', search: `?next=${encodeURIComponent(path)}` }]);
-    expect(screen.getByRole('heading', { level: 1, name: 'Log in' })).toBeInTheDocument();
+    // Router state updates before React renders the new page (a transition).
+    expect(await screen.findByRole('heading', { level: 1, name: 'Log in' })).toBeInTheDocument();
   });
 
   it('keeps the query string in next', async () => {
@@ -62,7 +63,7 @@ describe('anonymous visitors', () => {
     await waitFor(() => {
       expect(app.location()).toBe('/');
     });
-    expect(screen.getByRole('heading', { level: 1, name: 'Products' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Products' })).toBeInTheDocument();
   });
 });
 

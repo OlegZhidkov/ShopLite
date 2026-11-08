@@ -4,6 +4,7 @@ import { StrictMode, type ReactNode } from 'react';
 import { createMemoryRouter, RouterProvider, type RouteObject } from 'react-router';
 import { ApiProvider } from '../../src/api/ApiContext.tsx';
 import { createApiClient, type ApiClient } from '../../src/api/client.ts';
+import { RouterAccessProvider } from '../../src/routing/RouterAccess.tsx';
 import { routes } from '../../src/routes.tsx';
 import { createFakeServer, type FakeServer } from './fake-server.ts';
 
@@ -58,7 +59,9 @@ export function renderApp(url = '/', options: RenderAppOptions = {}): RenderedAp
 
   const tree: ReactNode = (
     <ApiProvider api={api}>
-      <RouterProvider router={router} />
+      <RouterAccessProvider router={router}>
+        <RouterProvider router={router} />
+      </RouterAccessProvider>
     </ApiProvider>
   );
   const result = render(options.strict === true ? <StrictMode>{tree}</StrictMode> : tree);

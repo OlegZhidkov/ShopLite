@@ -61,16 +61,46 @@ describe('global unauthorized handling', () => {
     expect(app.navigations[0]?.action).toBe('REPLACE');
   });
 
-  it('does not redirect when the customer is already on the login page', async () => {
+  it('a signed-in visitor on /login is sent away; a later 401 brings them back once', async () => {
     const server = signedInServer();
     const cart = server.defer('GET', '/cart');
     const app = renderApp('/login', { server });
+    await waitFor(() => {
+      expect(app.location()).toBe('/');
+    });
     await cart.received;
 
     cart.respond(UNAUTHENTICATED);
-    expect(await within(banner()).findByRole('link', { name: 'Log in' })).toBeInTheDocument();
-    expect(app.location()).toBe('/login');
-    expect(app.navigations).toEqual([]);
+    await waitFor(() => {
+      expect(app.location()).toBe('/login');
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(app.navigations).toEqual([
+      { action: 'REPLACE', pathname: '/', search: '' },
+      { action: 'REPLACE', pathname: '/login', search: '' },
+    ]);
+    expect(await screen.findByLabelText('Password')).toBeInTheDocument();
+  });
+
+  it('a 401 arriving just after leaving a protected page uses the page the visitor is now on', async () => {
+    const server = signedInServer();
+    const cart = server.defer('GET', '/cart');
+    const app = renderApp('/orders', { server });
+    await screen.findByRole('heading', { name: 'Order history' });
+    await cart.received;
+
+    // Navigate and deliver the 401 in the same tick, before React renders '/'.
+    void app.router.navigate('/?search=mug');
+    cart.respond(UNAUTHENTICATED);
+
+    await waitFor(() => {
+      expect(app.location()).toBe('/login?next=%2F%3Fsearch%3Dmug');
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(app.navigations).toEqual([
+      { action: 'PUSH', pathname: '/', search: '?search=mug' },
+      { action: 'REPLACE', pathname: '/login', search: '?next=%2F%3Fsearch%3Dmug' },
+    ]);
   });
 
   it('ignores 401s once the visitor is already anonymous', async () => {

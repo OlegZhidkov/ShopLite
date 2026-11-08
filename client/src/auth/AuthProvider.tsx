@@ -1,9 +1,10 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { useLocation, useNavigate } from 'react-router';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useNavigate } from 'react-router';
 import { useApi } from '../api/ApiContext.tsx';
 import { isAbortError, isUnauthenticated } from '../api/client.ts';
 import type { Customer, LoginInput, RegisterInput } from '../api/types.ts';
 import { isAuthPage, loginPathFor } from '../lib/next-path.ts';
+import { useRouterSnapshot } from '../routing/RouterAccess.tsx';
 import { AuthStore, type AuthStatus } from './auth-store.ts';
 
 /** Authentication state (Build Specification §3.6.2). The session itself lives only in the HTTP-only cookie. */
@@ -18,13 +19,6 @@ export interface AuthContextValue {
   readonly register: (input: RegisterInput) => Promise<Customer>;
   /** Ends the session. Rejects (and keeps the customer signed in) on a network error or 5xx. */
   readonly logout: () => Promise<void>;
-  /**
-   * Used by RequireAuth while it shows protected content; returns the
-   * matching exit function. While a protected region is mounted, the route
-   * guard performs the login redirect itself, so the 401 handler does not
-   * navigate a second time.
-   */
-  readonly enterProtectedRegion: () => () => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -32,21 +26,10 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { readonly children: ReactNode }) {
   const api = useApi();
   const navigate = useNavigate();
-  const location = useLocation();
+  const routerSnapshot = useRouterSnapshot();
   const [store] = useState(() => new AuthStore());
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
 
-  const locationRef = useRef(location);
-  const protectedRegions = useRef(0);
-  const enterProtectedRegion = useCallback(() => {
-    protectedRegions.current += 1;
-    return () => {
-      protectedRegions.current -= 1;
-    };
-  }, []);
-  useEffect(() => {
-    locationRef.current = location;
-  }, [location]);
 
   const checkSession = useCallback(
     async (signal?: AbortSignal): Promise<void> => {
@@ -82,20 +65,22 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
 
   // 401 from a protected request: idempotent. Only the first 401 while
   // authenticated acts; the store changes synchronously, so others are ignored.
+  // The router's current state is read (not the last rendered location), so
+  // a 401 right after a navigation uses the page the visitor is now on. On a
+  // protected route, RequireAuth performs the single redirect itself.
   useEffect(
     () =>
       api.onUnauthorized(() => {
         if (store.status !== 'authenticated') {
           return;
         }
-        const guardWillRedirect = protectedRegions.current > 0;
         store.signOut();
-        const current = locationRef.current;
-        if (!guardWillRedirect && !isAuthPage(current.pathname)) {
+        const current = routerSnapshot();
+        if (!current.requiresAuth && !isAuthPage(current.pathname)) {
           void navigate(loginPathFor(current), { replace: true });
         }
       }),
-    [api, navigate, store],
+    [api, navigate, routerSnapshot, store],
   );
 
   const value = useMemo<AuthContextValue>(
@@ -122,9 +107,8 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
         await api.logout();
         store.signOut();
       },
-      enterProtectedRegion,
     }),
-    [api, checkSession, enterProtectedRegion, state, store],
+    [api, checkSession, state, store],
   );
 
   return <AuthContext value={value}>{children}</AuthContext>;

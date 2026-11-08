@@ -128,6 +128,25 @@ describe('POST /api/v1/auth/register', () => {
     expect(res.headers['set-cookie']).toBeUndefined();
   });
 
+  it.each([
+    [{ lastName: 'Cole', email: 'c@example.test', password: PASSWORD }, 'firstName: First name is required.'],
+    [{ ...NEW_CUSTOMER, firstName: '   ' }, 'firstName: First name is required.'],
+    [{ ...NEW_CUSTOMER, firstName: 'F'.repeat(51) }, 'firstName: First name must be at most 50 characters.'],
+    [{ ...NEW_CUSTOMER, lastName: '' }, 'lastName: Last name is required.'],
+    [{ ...NEW_CUSTOMER, lastName: 'L'.repeat(51) }, 'lastName: Last name must be at most 50 characters.'],
+    [{ ...NEW_CUSTOMER, email: '' }, 'email: Enter a valid email address.'],
+    [{ ...NEW_CUSTOMER, email: 'not-an-email' }, 'email: Enter a valid email address.'],
+    [{ ...NEW_CUSTOMER, email: `${'a'.repeat(64)}@${'b'.repeat(186)}.test` }, 'email: Email must be at most 254 characters.'],
+    [{ ...NEW_CUSTOMER, password: '1234567' }, 'password: Password must be at least 8 characters.'],
+    [{ ...NEW_CUSTOMER, password: 12345678 }, 'password: Password must be at least 8 characters.'],
+  ])('gives a readable message naming the field: %j', async (body, message) => {
+    const res = await request(t.app).post('/api/v1/auth/register').send(body);
+
+    expect(res.status).toBe(400);
+    expect(bodyOf(res)).toEqual({ error: { code: 'VALIDATION_ERROR', message } });
+    expect(JSON.stringify(res.body)).not.toContain(PASSWORD);
+  });
+
   it('rejects a missing body with 400', async () => {
     const res = await request(t.app).post('/api/v1/auth/register');
 
@@ -187,6 +206,19 @@ describe('POST /api/v1/auth/login', () => {
 
     expect(res.status).toBe(400);
     expect(errorCode(res)).toBe('VALIDATION_ERROR');
+  });
+
+  it.each([
+    [{ email: NEW_CUSTOMER.email }, 'password: Password is required.'],
+    [{ email: NEW_CUSTOMER.email, password: '' }, 'password: Password is required.'],
+    [{ email: 'carol', password: PASSWORD }, 'email: Enter a valid email address.'],
+    [{ password: PASSWORD }, 'email: Enter a valid email address.'],
+  ])('gives a readable message naming the field: %j', async (body, message) => {
+    const res = await request(t.app).post('/api/v1/auth/login').send(body);
+
+    expect(res.status).toBe(400);
+    expect(bodyOf(res)).toEqual({ error: { code: 'VALIDATION_ERROR', message } });
+    expect(JSON.stringify(res.body)).not.toContain(PASSWORD);
   });
 
   it('returns 400 VALIDATION_ERROR for malformed JSON without internal details', async () => {

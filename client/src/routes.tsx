@@ -1,8 +1,11 @@
 import type { RouteObject } from 'react-router';
 import { RequireAuth } from './auth/RequireAuth.tsx';
+import type { RouteHandle } from './routing/RouterAccess.tsx';
 import { AppErrorPage, RootErrorPage, RootLayout } from './layout/RootLayout.tsx';
+import { LoginPage } from './pages/LoginPage.tsx';
 import { NotFoundPage } from './pages/NotFoundPage.tsx';
 import { PlaceholderPage } from './pages/PlaceholderPage.tsx';
+import { RegisterPage } from './pages/RegisterPage.tsx';
 
 /**
  * The route table (Build Specification §3.6.1), used by the browser router in
@@ -20,10 +23,11 @@ export const routes: RouteObject[] = [
         children: [
           { index: true, element: <PlaceholderPage title="Products" /> },
           { path: 'products/:id', element: <PlaceholderPage title="Product details" /> },
-          { path: 'login', element: <PlaceholderPage title="Log in" /> },
-          { path: 'register', element: <PlaceholderPage title="Register" /> },
+          { path: 'login', element: <LoginPage /> },
+          { path: 'register', element: <RegisterPage /> },
           {
             element: <RequireAuth />,
+            handle: { requiresAuth: true } satisfies RouteHandle,
             children: [
               { path: 'cart', element: <PlaceholderPage title="Shopping cart" /> },
               { path: 'checkout', element: <PlaceholderPage title="Checkout" /> },

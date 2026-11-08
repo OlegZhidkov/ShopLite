@@ -9,18 +9,38 @@ import type { CustomerRepository } from '../repositories/customer-repository.ts'
 import type { AuthService } from '../services/auth-service.ts';
 import type { SessionService } from '../services/session-service.ts';
 
-const email = z.string().trim().max(254).pipe(z.email());
+/*
+ * Messages are shown to customers as "field: message" (§4.1), so they are
+ * written for people. The rules live only here; the client never repeats them.
+ */
+const INVALID_EMAIL = 'Enter a valid email address.';
+
+const email = z
+  .string({ error: INVALID_EMAIL })
+  .trim()
+  .max(254, { error: 'Email must be at most 254 characters.' })
+  .pipe(z.email({ error: INVALID_EMAIL }));
+
+function name(label: string) {
+  return z
+    .string({ error: `${label} is required.` })
+    .trim()
+    .min(1, { error: `${label} is required.` })
+    .max(50, { error: `${label} must be at most 50 characters.` });
+}
+
+const NEW_PASSWORD = 'Password must be at least 8 characters.';
 
 const registerSchema = z.strictObject({
-  firstName: z.string().trim().min(1).max(50),
-  lastName: z.string().trim().min(1).max(50),
+  firstName: name('First name'),
+  lastName: name('Last name'),
   email,
-  password: z.string().min(8),
+  password: z.string({ error: NEW_PASSWORD }).min(8, { error: NEW_PASSWORD }),
 });
 
 const loginSchema = z.strictObject({
   email,
-  password: z.string().min(1),
+  password: z.string({ error: 'Password is required.' }).min(1, { error: 'Password is required.' }),
 });
 
 export interface AuthControllerDeps {
