@@ -60,6 +60,7 @@ afterAll(() => {
 });
 
 describe('production frontend build', () => {
+  // Guards the §8.4 hashed-asset assumption: a naming change fails here first.
   it('contains index.html and hashed assets only under /assets/', () => {
     expect(files).toContain('index.html');
     for (const file of files.filter((f) => f !== 'index.html')) {

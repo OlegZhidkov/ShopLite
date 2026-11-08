@@ -9,7 +9,12 @@ import express, { type Request, type Router } from 'express';
 
 const INDEX_FILE = 'index.html';
 
-/** Vite's default asset names: `assets/<name>-<8-character hash>.<ext>`. */
+/**
+ * Vite's default asset names: `assets/<name>-<8-character hash>.<ext>`.
+ * Implementation assumption (Build Specification §8.4): if the Vite
+ * configuration or version changes the asset naming, change this pattern,
+ * its tests and production-build.test.ts together.
+ */
 const HASHED_ASSET = /^assets\/(?:[^/]+\/)*[^/]+-[A-Za-z0-9_-]{8}\.[A-Za-z0-9]+$/;
 
 export const CACHE_IMMUTABLE = 'public, max-age=31536000, immutable';
