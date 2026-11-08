@@ -292,3 +292,37 @@ describe('catalogue and cart requests', () => {
     expect(unauthorized).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('cart item changes', () => {
+  it('updateCartItem PATCHes the encoded item path with the quantity and returns the cart', async () => {
+    server.on('PATCH', '/cart/items/7', { status: 200, body: cartWith(3) });
+
+    await expect(api.updateCartItem(7, 3)).resolves.toMatchObject({ itemCount: 3 });
+    expect(server.requests[0]).toMatchObject({ method: 'PATCH', rawUrl: `${API}/cart/items/7`, body: { quantity: 3 } });
+  });
+
+  it('updateCartItem sends an empty quantity as null', async () => {
+    server.on('PATCH', '/cart/items/7', { status: 400, body: errorBody('VALIDATION_ERROR', 'quantity: x') });
+
+    await apiError(api.updateCartItem(7, null));
+    expect(server.requests[0]?.body).toEqual({ quantity: null });
+  });
+
+  it('removeCartItem DELETEs the item path without a body and returns the cart', async () => {
+    server.on('DELETE', '/cart/items/7', { status: 200, body: cartWith(0) });
+
+    await expect(api.removeCartItem(7)).resolves.toMatchObject({ itemCount: 0 });
+    expect(server.requests[0]).toMatchObject({ method: 'DELETE', rawUrl: `${API}/cart/items/7` });
+    expect(server.requests[0]?.init.body).toBeUndefined();
+  });
+
+  it.each([
+    ['PATCH', () => api.updateCartItem(7, 1)],
+    ['DELETE', () => api.removeCartItem(7)],
+  ] as const)('%s 401 notifies the unauthorized listeners', async (method, call) => {
+    server.on(method, '/cart/items/7', UNAUTHENTICATED);
+
+    await apiError(call());
+    expect(unauthorized).toHaveBeenCalledTimes(1);
+  });
+});

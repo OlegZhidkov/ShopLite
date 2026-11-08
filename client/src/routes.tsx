@@ -2,6 +2,7 @@ import type { RouteObject } from 'react-router';
 import { RequireAuth } from './auth/RequireAuth.tsx';
 import type { RouteHandle } from './routing/RouterAccess.tsx';
 import { AppErrorPage, RootErrorPage, RootLayout } from './layout/RootLayout.tsx';
+import { CartPage } from './pages/CartPage.tsx';
 import { CataloguePage } from './pages/CataloguePage.tsx';
 import { LoginPage } from './pages/LoginPage.tsx';
 import { NotFoundPage } from './pages/NotFoundPage.tsx';
@@ -31,7 +32,7 @@ export const routes: RouteObject[] = [
             element: <RequireAuth />,
             handle: { requiresAuth: true } satisfies RouteHandle,
             children: [
-              { path: 'cart', element: <PlaceholderPage title="Shopping cart" /> },
+              { path: 'cart', element: <CartPage /> },
               { path: 'checkout', element: <PlaceholderPage title="Checkout" /> },
               { path: 'orders', element: <PlaceholderPage title="Order history" /> },
               { path: 'orders/:id', element: <PlaceholderPage title="Order details" /> },

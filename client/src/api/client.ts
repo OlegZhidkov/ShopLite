@@ -56,6 +56,9 @@ export interface ApiClient {
   getProduct(id: string, signal?: AbortSignal): Promise<Product>;
   /** `quantity` is sent as given; null means the field was left empty. The server validates it. */
   addCartItem(input: { readonly productId: number; readonly quantity: number | null }): Promise<Cart>;
+  /** `quantity` is sent as given; null means the field was left empty. The server validates it. */
+  updateCartItem(itemId: number, quantity: number | null): Promise<Cart>;
+  removeCartItem(itemId: number): Promise<Cart>;
 }
 
 export interface ProductQuery {
@@ -242,6 +245,16 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     async addCartItem(input) {
       const body = (await request('POST', '/cart/items', { body: input, unauthorized: 'notify' })) as { cart: Cart };
+      return body.cart;
+    },
+    async updateCartItem(itemId, quantity) {
+      const path = `/cart/items/${encodePathSegment(String(itemId))}`;
+      const body = (await request('PATCH', path, { body: { quantity }, unauthorized: 'notify' })) as { cart: Cart };
+      return body.cart;
+    },
+    async removeCartItem(itemId) {
+      const path = `/cart/items/${encodePathSegment(String(itemId))}`;
+      const body = (await request('DELETE', path, { unauthorized: 'notify' })) as { cart: Cart };
       return body.cart;
     },
   };
