@@ -1,6 +1,6 @@
 # ShopLite – Build Specification
 
-**Version:** 1.9  
+**Version:** 1.10  
 **Status:** Approved functional scope; fully implemented and verified (final verification approved 2026-11-11)
 
 ## Change log
@@ -17,21 +17,17 @@
 | 1.7 | §4.4 renamed "Customer-facing error messages" and extended with the exact messages for the product query (`search`, `categoryId`) and for cart items (`productId`, `quantity`). The validation rules themselves are unchanged. |
 | 1.8 | §4.4 extended with the exact checkout validation messages (`fullName`, `address`, `city`, `postalCode`, `country`, `cardNumber`) and their check order. The validation rules, the 402 and 409 messages and all status codes are unchanged. |
 | 1.9 | §2: UI testing moves to a separate test automation project; Playwright is no longer part of this repository. Application behavior is unchanged. |
+| 1.10 | Obsolete experiment and candidate references removed (§1, §6, §8; former §8.3 removed, so former §8.4 "Frontend serving" is now §8.3). Documentation aligned with verified implementation behavior: `POST /cart/items` and `PATCH /cart/items/:id` check order (§3.3, §4.1), payment delay setting (§3.4.2), request body size limit (§4.1, §4.4), search pattern matching (§3.2), auth initialization failure and post-login navigation (§3.6.2), unconfirmed checkout outcome (§3.6.4), bind address rules (§8.2), seed password use in tests (§7.1), status codes (§4: 403/`FORBIDDEN` removed, 402 and 500 listed), production build requirements (§8.1), acceptance criteria wording (§10). Application behavior is unchanged. |
 
 ## 1. Purpose
 
-Build a small e-commerce application called ShopLite for evaluating AI-powered QA skills and workflows.
+ShopLite is a small e-commerce application for evaluating AI-powered QA skills and workflows. It is a single, completed application that implements the behavior specified in this document.
 
-The application must provide a realistic but controlled shopping experience with a browser UI and documented HTTP API.
+The application provides a realistic but controlled shopping experience with a browser UI and documented HTTP API.
 
-The application will have two versions:
+The application is for local QA evaluation only. It is not a production e-commerce system.
 
-- **Clean baseline:** Implements the specified behavior correctly.
-- **Experimental build:** Based on the clean baseline, with ten deliberately introduced defects.
-
-The application is for local evaluation only. It is not a production e-commerce system.
-
-This document is a developer/evaluator document. It is never provided to candidates. Candidates receive only the separate candidate API documentation (see section 8.3).
+This document is the developer/evaluator reference for the application.
 
 ## 2. Technology Stack
 
@@ -94,7 +90,7 @@ Customers can:
 - Combine search and category filtering.
 
 Rules:
-- Search is case-insensitive, implemented as a match against a normalized lowercase product name.
+- Search is a case-insensitive substring match, implemented as a match of the lowercased search text against a normalized lowercase product name. The characters `%`, `_` and `\` in the search text are matched literally, not as wildcards.
 - Only available products appear in the catalogue (see §3.2.1).
 - Unavailable products cannot be purchased.
 
@@ -133,6 +129,7 @@ Rules:
 - Adding an unavailable (§3.2.1) or non-existent product is rejected with **404 NOT_FOUND**. The two cases are indistinguishable. `PRODUCT_UNAVAILABLE` is not used here; it is reserved for checkout (**409**).
 - `PATCH` and `DELETE /api/v1/cart/items/:id` address the **cart-item ID**, scoped to the authenticated customer's cart. A cart-item ID that is not in the customer's cart returns **404**.
 - A cart in `CHECKING_OUT` state cannot be modified; modification attempts return **409 CHECKOUT_IN_PROGRESS**.
+- `POST /api/v1/cart/items` with a valid body checks, in order: cart state (**409 CHECKOUT_IN_PROGRESS**), then the product (**404 NOT_FOUND** if missing or unavailable), then the resulting-quantity limit (**400 VALIDATION_ERROR**). This is an exception to the general check order (§4.1).
 - Totals use current product prices.
 - The server calculates all prices and totals.
 
@@ -215,7 +212,7 @@ Defense in depth: `orders.cart_id` is unique, so at most one order can exist per
 #### 3.4.2 Simulated payment provider
 
 - The payment provider is an injectable component behind an interface.
-- Its processing delay is configurable by the evaluator through server configuration at startup. It is not adjustable through any HTTP endpoint.
+- Its processing delay is configurable by the evaluator through server configuration at startup: `SHOPLITE_PAYMENT_DELAY_MS`, a whole number of milliseconds from 0 to 30000, default 0. It is not adjustable through any HTTP endpoint.
 - Automated tests may inject a controllable provider (for example, one that waits for a test-controlled signal) to run concurrent checkout scenarios deterministically.
 
 #### 3.4.3 Checkout failure handling and recovery
@@ -302,7 +299,9 @@ On application start, the client calls `GET /auth/me` once. Each kind of 401 is 
 | Any other API request returns 401 (for example, the session expired) | Clear the authenticated state, then redirect to `/login?next=<current path and query>`. |
 | `POST /auth/logout` returns 401 | The session had already ended. Treat it as a successful logout. |
 
-After a successful login or registration, the client loads the customer and the cart count, then navigates to the validated `next` path, or to `/` if there is none. A logged-in customer who opens `/login` or `/register` is sent to the validated `next` path, or to `/`. After logout, the client clears the authenticated state and navigates to `/`.
+If the initial `GET /auth/me` fails for any reason other than 401 (for example, a network error or a 5xx response), the page content is replaced by a "ShopLite is unavailable" message with a Retry button, which repeats the `GET /auth/me` check.
+
+After a successful login or registration, the client takes the customer from the response and navigates to the validated `next` path, or to `/` if there is none. The cart count is loaded at the same time; navigation does not wait for it. A logged-in customer who opens `/login` or `/register` is sent to the validated `next` path, or to `/`. After logout, the client clears the authenticated state and navigates to `/`.
 
 #### 3.6.3 The `next` parameter
 
@@ -334,7 +333,8 @@ If any check fails, the client ignores the value and uses `/`. When the client r
   - **409 CART_EMPTY, PRODUCT_UNAVAILABLE or INSUFFICIENT_STOCK:** the API message is shown with a link back to the cart.
   - **409 CHECKOUT_IN_PROGRESS:** a "checkout already in progress" message is shown.
   - **500:** a generic error is shown.
-- **Errors in general:** the client shows the `message` from the standard error structure (§4). For a 500 response or a network failure, it shows a generic message. It never shows stack traces or internal details.
+  - **Network failure, or a success response that cannot be read:** the client shows that it could not confirm whether the order was placed, with a link to the order history (`/orders`).
+- **Errors in general:** the client shows the `message` from the standard error structure (§4). For a 500 response, it shows a generic message. Network failures generally display a generic error message. Checkout network failures are an exception: the application explains that it could not confirm whether the order was placed (see Checkout results). It never shows stack traces or internal details.
 - **Accessibility:** semantic HTML, a visible label for every form control, and error messages announced to screen readers (`role="alert"`). The client's own tests select elements by role, label and accessible name. `data-testid` attributes are not used unless an element cannot be reliably selected through its accessible interface.
 
 ## 4. API
@@ -363,9 +363,9 @@ Use REST endpoints under `/api/v1`.
 
 `GET /api/v1/categories` returns only active categories that contain at least one active product. It supports the category filter in the UI.
 
-Any path under `/api` that is not listed returns 404 with the standard error structure, for every method and every `Accept` header. Paths outside `/api` belong to the frontend (§8.4).
+Any path under `/api` that is not listed returns 404 with the standard error structure, for every method and every `Accept` header. Paths outside `/api` belong to the frontend (§8.3).
 
-Use standard HTTP status codes, including 200, 201, 204, 400, 401, 403, 404 and 409.
+Use standard HTTP status codes, including 200, 201, 204, 400, 401, 402, 404, 409 and 500.
 
 JSON error structure:
 
@@ -382,7 +382,6 @@ Error codes (minimum set):
 |---|---|
 | VALIDATION_ERROR | 400 |
 | UNAUTHENTICATED | 401 |
-| FORBIDDEN | 403 |
 | NOT_FOUND | 404 |
 | EMAIL_ALREADY_REGISTERED | 409 |
 | CART_EMPTY | 409 |
@@ -401,15 +400,19 @@ The API must validate incoming requests and return predictable error responses.
 ### 4.1 Request conventions
 
 - Request and response bodies are JSON (`Content-Type: application/json`). Endpoints without a request body ignore any body sent.
+- On endpoints that take a request body, the body is limited to 16 KB (16,384 bytes). A larger body returns **400 VALIDATION_ERROR** with the message `Request body is too large.` (§4.4).
 - Request bodies are validated with Zod. Unknown fields are rejected with **400 VALIDATION_ERROR**. The error message names the first invalid field, in the form `field: message`; it never contains internal details. The exact messages for registration, login, the product query and cart items are fixed in §4.4.
 - String fields are trimmed before length checks, except `password`, which is used exactly as sent.
 - Email addresses are trimmed and stored as entered; uniqueness and login use the lowercase form.
 - Monetary amounts are integer cents (`priceCents`, `unitPriceCents`, `lineTotalCents`, `totalCents`). Timestamps are ISO-8601 UTC strings.
 - A path ID (`:id`) that is not a positive integer returns **404 NOT_FOUND**, the same as a non-existent ID.
-- Check order, applied identically on every endpoint:
+- Check order, applied on every endpoint, except as noted below:
   1. **Authentication.** A protected endpoint without a valid session returns **401 UNAUTHENTICATED** before its body, query or path is validated.
   2. **Request validation.** Invalid body, query or path values return **400 VALIDATION_ERROR** (a malformed path ID returns 404, as above). Public endpoints start at this step.
   3. **Resources and business rules.** Existence (**404**), availability, stock, cart state and other conflicts (**409**, **402**) are checked only after the request is valid.
+- Exceptions and clarifications to this check order:
+  - `POST /cart/items`: the resulting-quantity limit is a business rule checked after the cart state and the product. With a valid body, the order is **409 CHECKOUT_IN_PROGRESS**, then **404 NOT_FOUND** (missing or unavailable product), then **400 VALIDATION_ERROR** (`quantity: The resulting quantity would exceed 99.`).
+  - `PATCH /cart/items/:id`: the request body is validated before the path ID. An invalid body returns **400** even when the path ID is malformed.
 
 ### 4.2 Response objects
 
@@ -553,6 +556,7 @@ Rules:
 - Registration fields are checked in the order `firstName`, `lastName`, `email`, `password`. Only the first failing field is reported.
 - Messages never contain the submitted values, passwords and card numbers included.
 - Bodies that aren't valid requests at all (malformed JSON, a body that isn't an object, unknown fields) also return 400 VALIDATION_ERROR. Their messages are not fixed by this section.
+- On endpoints that take a request body, a body over 16 KB returns 400 VALIDATION_ERROR with the message `Request body is too large.` (§4.1).
 - Validation messages for other endpoints are not fixed by the contract unless the specification states them.
 
 ## 5. Data Model
@@ -646,8 +650,7 @@ Seed customer passwords:
 - `seed-passwords.ts` is kept separate from `seed-data.ts` so the seed data can be reviewed and edited without displaying the passwords. Its contents are never displayed in terminal output, responses, test reports or logs.
 - Each customer has a distinct, fixed password salt, so the stored hashes are reproducible.
 - Passwords are never printed in chat, terminal logs or test output.
-- The seed data is in the ShopLite source project (`server/db/seed/`), which is not candidate-accessible, and is excluded from the candidate release allowlist.
-- The evaluator's copy for candidate materials is kept outside the ShopLite project, in `~/Projects/ShopLite-evaluator/credentials/seed-customers.md`.
+- The seed data is in the ShopLite source project (`server/db/seed/`).
 
 The evaluator controls the database reset process.
 
@@ -691,7 +694,7 @@ Automated server tests never use the evaluator's databases, snapshots or `SHOPLI
 - The application is built for tests with the same factory the server uses. The test passes the open database, a controllable clock, the configuration and the payment provider directly. No environment variables are read and no port is bound; API tests send requests in-process with Supertest.
 - As in production, one connection serves the whole app, so concurrent-checkout tests run concurrent requests against that single connection.
 - Tests that need a database file (startup and snapshot tests) create it in a temporary directory and delete it afterwards.
-- Tests never use the seed customers' passwords. Tests that need a logged-in customer either register a new customer, or, for a seeded customer such as Customer A or B, create a session directly through the session repository.
+- Tests never log in with or display the seed customers' passwords. The seed tests read them, through the seed data, only to verify the seeded password values and the stored hashes; their assertions compare booleans only. Tests that need a logged-in customer either register a new customer, or, for a seeded customer such as Customer A or B, create a session directly through the session repository.
 - In-memory databases cannot use `journal_mode=DELETE`; the connection settings are verified against file databases in the database tests.
 
 ## 8. Operational Requirements
@@ -701,13 +704,14 @@ Automated server tests never use the evaluator's databases, snapshots or `SHOPLI
 - Application runs locally.
 - One server process per evaluation run.
 - SQLite busy timeout: 5 seconds.
-- Express serves the production-built frontend (§8.4).
+- Express serves the production-built frontend (§8.3).
 - Provide a simple health endpoint (`GET /api/v1/health`).
 - Provide startup and shutdown instructions.
 - Provide useful server logs.
 - Do not expose stack traces or internal file paths to clients.
-- Do not include source maps in the candidate release.
-- Do not expose evaluator reset, database or administrative endpoints.
+- Do not include source maps in the production frontend build (§8.3) or the production server build.
+- Do not include seed data, database migrations or database tools in the production server build.
+- Do not expose database reset, database or administrative endpoints.
 
 ### 8.2 Bind address
 
@@ -717,22 +721,13 @@ The bind address must be set explicitly for each environment through an environm
 |---|---|
 | Development | `127.0.0.1` |
 | Evaluator runs | `127.0.0.1` |
-| Candidate VM runs | The host's UTM host-only network address |
 
 Rules:
-- The server must refuse to start if the bind address is `0.0.0.0`, `::`, empty, or otherwise a wildcard.
+- The bind address (`SHOPLITE_HOST`) must be an explicit IP address. Hostnames are refused.
+- The server must refuse to start if the bind address is empty, `::`, any address in `0.0.0.0/8` (including `0.0.0.0`), or otherwise a wildcard.
 - The application must not be exposed to the physical LAN or the internet.
-- No shared folders between the host and the candidate VM.
 
-### 8.3 Candidate release and documentation
-
-- The candidate release is assembled from an **explicit allowlist** of build outputs. The repository is never copied wholesale and then pruned.
-- The candidate release contains only: the production server runtime, the production frontend build, required production dependencies and the candidate API documentation.
-- Migrations, seed data, database tools, snapshots and manifests are never part of the candidate release.
-- Candidate API documentation is a separate document written for candidates. It must not reveal the existence, nature or count of seeded defects.
-- Automated keyword scanning of candidate materials may be used as an additional check only; it is not a security control on its own. Release contents are verified against the allowlist and reviewed by the evaluator.
-
-### 8.4 Frontend serving
+### 8.3 Frontend serving
 
 **Configuration:** `SHOPLITE_STATIC_DIR` is optional.
 
@@ -786,7 +781,7 @@ Do not implement:
 
 ## 10. Acceptance Criteria
 
-The clean baseline must demonstrate:
+The application must demonstrate:
 
 1. Customer registration and login work.
 2. Duplicate email registration is rejected case-insensitively.
@@ -812,5 +807,5 @@ The clean baseline must demonstrate:
 22. The browser application provides every page in §3.6.1. Prices, totals, stock and availability are shown only from API data.
 23. Protected pages redirect anonymous visitors to login and, after login, return them to the intended path and query. Unsafe or looping `next` values fall back to `/`. A failed login stays on the login form with the error message.
 24. The header cart count equals the sum of item quantities.
-25. In production, Express serves the frontend following §8.4: request handling order, an HTML-only fallback, `no-store` on `index.html`, immutable caching for hashed assets only, and security headers on every response. Unknown `/api` paths return a JSON 404, and a missing asset returns 404, never `index.html`.
+25. In production, Express serves the frontend following §8.3: request handling order, an HTML-only fallback, `no-store` on `index.html`, immutable caching for hashed assets only, and security headers on every response. Unknown `/api` paths return a JSON 404, and a missing asset returns 404, never `index.html`.
 26. The production frontend build contains no source maps.
