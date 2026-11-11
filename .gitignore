@@ -18,9 +18,6 @@ dist/
 
 # Test output
 coverage/
-test-results/
-playwright-report/
-blob-report/
 
 # Logs
 *.log

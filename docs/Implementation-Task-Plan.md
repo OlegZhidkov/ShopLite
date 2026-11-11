@@ -1,7 +1,7 @@
 # ShopLite – Implementation Task Plan
 
-**Version:** 1.2  
-**Status:** Pending Task 1 approval  
+**Version:** 1.3  
+**Status:** Phases 1–4 implemented; Phase 4 (frontend) accepted 2026-11-08. Phase 6 (final verification) not started. Phases 5 and 7–10 dropped.  
 **Implements:** Build Specification v1.1
 
 ## Change log
@@ -10,6 +10,11 @@
 |---|---|
 | 1.1 | Initial approved task plan. |
 | 1.2 | Aligned with Build Specification v1.1: bind address per environment, allowlist release packaging, cart checkout lifecycle, controlled concurrency testing, seeded order ownership, logical database verification, frozen baseline controls and evaluator-only material locations. |
+| 1.3 | Scope change (2026-11-11): the candidate experiment is dropped; the goal is a correctly working application only. Phases 5, 7, 8, 9 and 10 are dropped. Phase 6 becomes final verification, without UI tests, the baseline tag or the commit-blocking hooks. The `e2e/` workspace and Playwright are removed; browser test automation moves to a separate project. |
+
+## Scope change (v1.3)
+
+The candidate experiment is dropped. Principles 3, 4, 6 and 8, the `ShopLite-experimental` and candidate VM locations, and every mention of defects, candidates, releases and UTM below are kept as history only and no longer apply. Browser test automation lives in a separate project, not in this repository.
 
 ## Guiding principles
 
@@ -48,7 +53,7 @@ No dependencies or application code should be created during this phase. Only th
   - `user.name` = `OlegZhidkov`
   - `user.email` = `66171566+OlegZhidkov@users.noreply.github.com`
 - Do not add a remote.
-- Create the npm workspace structure (`server`, `client`, `e2e`).
+- Create the npm workspace structure (`server`, `client`, `e2e`). (`e2e` was removed in v1.3.)
 - Pin the Node version (`.nvmrc`, `engines`, `engine-strict=true`).
 - Configure `.npmrc` with `ignore-scripts=true` and `save-exact=true`.
 - Configure strict TypeScript (TypeScript 6.0.3, matching the supported `typescript-eslint` range):
@@ -149,33 +154,9 @@ Build the production frontend without source maps and configure Express to serve
 
 ## Phase 5 – Evaluator tooling
 
-Create evaluator-only tools in `~/Projects/ShopLite-evaluator/` or in repository scripts that are never packaged:
+**Dropped in v1.3.** Evaluator tooling and release packaging served only the candidate experiment. Database snapshots, restore and the production run commands already exist (see `README.md`).
 
-- Database reset (stop server, restore snapshot, verify logically, start).
-- Application startup and shutdown with an explicit bind address and port per run.
-- Database verification.
-- Server log collection into the run directory.
-- Release packaging using an explicit allowlist of build outputs. The repository is never copied wholesale and pruned.
-- Release verification:
-  - Release file list matches the allowlist exactly.
-  - Served route table matches the documented API exactly.
-  - No source maps, stack traces or internal paths in responses.
-  - Keyword scanning of candidate materials as a secondary check only.
-
-The candidate release must not contain:
-- Evaluator scripts.
-- Defect catalogue.
-- Golden database snapshots.
-- Source code.
-- Test code.
-- Git metadata.
-- Source maps.
-- Migrations, seed data (including seed passwords) and database tools (`server/db/`, `server/tools/`).
-- The Build Specification or this task plan.
-
-**Approval gate:** Inspect the packaged release contents.
-
-## Phase 6 – Clean baseline verification
+## Phase 6 – Final verification
 
 Verify:
 
@@ -183,7 +164,7 @@ Verify:
 - Linting.
 - Unit tests.
 - API tests.
-- UI tests.
+- Production build and the production smoke test.
 - Database integrity (logical verification).
 - Inventory consistency.
 - Authentication and session invalidation.
@@ -193,83 +174,22 @@ Verify:
 - Wildcard bind address refusal.
 - Dependency audit.
 
-Freeze `main` and tag the verified local commit on `main`:
+UI tests are out of scope here; they live in the separate test automation project. No baseline tag, commit-blocking hooks or release records are created.
 
-`baseline-v1.0.0`
-
-Record the commit SHA, tag SHA, lockfile hash and database snapshot manifest in `~/Projects/ShopLite-evaluator/releases/`.
-
-Do not modify the baseline after tagging:
-- Local Git hooks reject commits on `main` after the tag exists and reject moving or deleting `baseline-*` tags.
-- Any later fix produces a new baseline version; `baseline-v1.0.0` is never changed.
-
-**Approval gate:** Explicit approval before creating the experimental build.
+**Approval gate:** Review the verification results. After approval the application is complete.
 
 ## Phase 7 – Experimental build
 
-Verify the baseline tag against the recorded SHAs, then create the experimental worktree and branch from the exact baseline tag:
-
-    git worktree add -b experimental/v1.0.0 ../ShopLite-experimental baseline-v1.0.0^{commit}
-
-All experimental work happens in `~/Projects/ShopLite-experimental/` on `experimental/v1.0.0`. `main` is never modified.
-
-Introduce the ten approved defects individually, following the evaluator-only defect catalogue and technical corrections in `~/Projects/ShopLite-evaluator/`. Defect details are not recorded in this repository's documents.
-
-Requirements:
-- One defect per commit.
-- Keep a separate evaluator-only defect register.
-- Add evaluator reproduction tests.
-- Reproduce concurrency-related defects using the same controlled synchronization used for the clean baseline tests.
-- Verify each defect independently.
-- Verify unrelated baseline functionality still works.
-- Verify the branch descends from the baseline tag and that the diff touches only the files recorded in the register.
-- Record the exact commit associated with each defect.
-
-**Approval gate:** Review experimental behavior and defect reproducibility.
+**Dropped in v1.3.** No defects are introduced.
 
 ## Phase 8 – Candidate release
 
-Package the experimental build using the allowlist packaging from Phase 5.
-
-Include only:
-- Production server runtime.
-- Production frontend build.
-- Required production dependencies.
-- Candidate API documentation.
-
-Exclude all source, evaluator and development materials.
-
-Verify the candidate release has no unintended file or endpoint exposure. Evaluator review of the release contents is required; automated keyword scanning is supplementary only.
-
-**Approval gate:** Review the candidate release.
+**Dropped in v1.3.**
 
 ## Phase 9 – Candidate environment
 
-When the app is ready:
-
-- Install and configure UTM, with explicit user approval.
-- Create a separate candidate VM with host-only networking.
-- Do not share the Mac filesystem with the VM (no shared folders).
-- Bind the candidate run to the host's UTM host-only address through the bind address environment variable. Never bind to `0.0.0.0`.
-- Verify the application is not reachable from the physical LAN or the internet.
-- Give candidates browser and HTTP access only.
-- Do not expose source code, database files, evaluator logs or reset scripts.
-- Prepare candidate accounts and test data.
-- Verify candidate access restrictions from inside the VM.
-
-**Approval gate:** Review the candidate environment.
+**Dropped in v1.3.** UTM is not installed.
 
 ## Phase 10 – Experiment readiness
 
-For every candidate run:
-
-- Reset to the same database snapshot and verify it logically before starting.
-- Start the same experimental build.
-- Provide the same URL and API documentation.
-- Provide the same customer accounts and credentials.
-- Provide the same payment test cards.
-- Apply the same time limits and testing charters.
-- Collect candidate reports separately.
-- Preserve evaluator evidence (run database, server logs, notes) in the run directory.
-
-No candidate receives the defect catalogue or defect count.
+**Dropped in v1.3.**

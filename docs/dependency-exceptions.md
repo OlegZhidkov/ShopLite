@@ -63,3 +63,7 @@ Result: 339 packages installed; lockfile contains 360 registry packages plus 3 w
 Note on `fsevents@2.3.3`: the registry metadata lists an implicit `install: node-gyp rebuild`, but the installed package ships a prebuilt `fsevents.node`, contains no `binding.gyp` and declares no install script. No build is needed.
 
 Exceptions requested: **none**.
+
+### 2026-11-11: Playwright removed
+
+The `e2e` workspace and `@playwright/test@1.64.1` (with `playwright` and `playwright-core`) were removed; browser tests move to a separate project. `npm install --ignore-scripts --prefer-offline` only removed lockfile entries: nothing was added or upgraded.

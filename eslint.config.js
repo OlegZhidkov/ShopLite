@@ -14,8 +14,6 @@ export default defineConfig(
       '**/node_modules/**',
       '**/dist/**',
       '**/coverage/**',
-      '**/test-results/**',
-      '**/playwright-report/**',
     ],
   },
 
@@ -42,7 +40,7 @@ export default defineConfig(
   },
 
   {
-    files: ['server/**/*.ts', 'e2e/**/*.ts'],
+    files: ['server/**/*.ts'],
     languageOptions: { globals: globals.node },
   },
 

@@ -1,7 +1,7 @@
 # ShopLite – Build Specification
 
-**Version:** 1.8  
-**Status:** Approved functional scope; implementation pending
+**Version:** 1.9  
+**Status:** Approved functional scope; implemented through Phase 4 (frontend), accepted 2026-11-08
 
 ## Change log
 
@@ -16,6 +16,7 @@
 | 1.6 | New §4.4: the exact customer-facing error messages for registration and login (validation, duplicate email, invalid credentials). §4.1 and §4.3 refer to it. The validation rules themselves are unchanged. |
 | 1.7 | §4.4 renamed "Customer-facing error messages" and extended with the exact messages for the product query (`search`, `categoryId`) and for cart items (`productId`, `quantity`). The validation rules themselves are unchanged. |
 | 1.8 | §4.4 extended with the exact checkout validation messages (`fullName`, `address`, `city`, `postalCode`, `country`, `cardNumber`) and their check order. The validation rules, the 402 and 409 messages and all status codes are unchanged. |
+| 1.9 | §2: UI testing moves to a separate test automation project; Playwright is no longer part of this repository. Application behavior is unchanged. |
 
 ## 1. Purpose
 
@@ -40,7 +41,7 @@ This document is a developer/evaluator document. It is never provided to candida
 - Package management: npm workspaces
 - UI development/build: Vite
 - Unit/API testing: Vitest + Supertest
-- UI testing: Playwright
+- UI testing: in a separate test automation project (not part of this repository)
 - Validation: Zod
 
 Use strict TypeScript settings and exact dependency versions.

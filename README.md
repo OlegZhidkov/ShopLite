@@ -5,7 +5,7 @@ Controlled e-commerce application for evaluating QA skills and AI agent workflow
 - Frontend: React + Vite + TypeScript (`client/`)
 - Backend: Node.js + Express + TypeScript (`server/`)
 - Database: SQLite via Node's built-in `node:sqlite`
-- Tests: Vitest + Supertest (`server/`, `client/`), Playwright (`e2e/`)
+- Tests: Vitest + Supertest (`server/`, `client/`). Browser test automation lives in a separate project.
 
 Developer and evaluator documents are in `docs/`. They are never provided to candidates.
 
@@ -44,8 +44,6 @@ npm run lint
 npm test
 npm run build
 ```
-
-End-to-end tests (`npm run test:e2e`) require Playwright browsers, which are installed separately with explicit approval.
 
 ## Production build
 
