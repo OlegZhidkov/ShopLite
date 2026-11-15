@@ -1,6 +1,6 @@
 # ShopLite – Build Specification
 
-**Version:** 1.10  
+**Version:** 1.11  
 **Status:** Approved functional scope; fully implemented and verified (final verification approved 2026-11-11)
 
 ## Change log
@@ -18,6 +18,7 @@
 | 1.8 | §4.4 extended with the exact checkout validation messages (`fullName`, `address`, `city`, `postalCode`, `country`, `cardNumber`) and their check order. The validation rules, the 402 and 409 messages and all status codes are unchanged. |
 | 1.9 | §2: UI testing moves to a separate test automation project; Playwright is no longer part of this repository. Application behavior is unchanged. |
 | 1.10 | Obsolete experiment and candidate references removed (§1, §6, §8; former §8.3 removed, so former §8.4 "Frontend serving" is now §8.3). Documentation aligned with verified implementation behavior: `POST /cart/items` and `PATCH /cart/items/:id` check order (§3.3, §4.1), payment delay setting (§3.4.2), request body size limit (§4.1, §4.4), search pattern matching (§3.2), auth initialization failure and post-login navigation (§3.6.2), unconfirmed checkout outcome (§3.6.4), bind address rules (§8.2), seed password use in tests (§7.1), status codes (§4: 403/`FORBIDDEN` removed, 402 and 500 listed), production build requirements (§8.1), acceptance criteria wording (§10). Application behavior is unchanged. |
+| 1.11 | §4: added `docs/openapi.yaml`, an OpenAPI 3.0 description of the API derived from §4. Application behavior is unchanged. |
 
 ## 1. Purpose
 
@@ -340,6 +341,8 @@ If any check fails, the client ignores the value and uses `/`. When the client r
 ## 4. API
 
 Use REST endpoints under `/api/v1`.
+
+An OpenAPI 3.0 description of these endpoints is in `docs/openapi.yaml`. If it disagrees with this section, this section governs.
 
 | Method | Endpoint | Auth |
 |---|---|---|

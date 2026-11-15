@@ -36,6 +36,10 @@ npm run dev:client   # Vite dev server on http://127.0.0.1:5173, proxying /api t
 
 Stop either process with `Ctrl+C`. The server shuts down gracefully on `SIGINT`/`SIGTERM`.
 
+## API reference
+
+The HTTP API is described in OpenAPI 3.0 format in `docs/openapi.yaml`. Open it in Swagger Editor or any OpenAPI viewer. The contract itself is in `docs/Build-Specification.md` §4.
+
 ## Checks
 
 ```sh

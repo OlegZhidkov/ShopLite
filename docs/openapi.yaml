@@ -1,0 +1,612 @@
+openapi: 3.0.3
+info:
+  title: ShopLite API
+  version: 1.0.0
+  description: |
+    HTTP API of ShopLite, a controlled e-commerce application.
+    Derived from Build Specification §4 and the server implementation.
+
+    **Conventions**
+    - Request and response bodies are JSON. Bodies are limited to 16 KB on endpoints that take one.
+    - Money is integer cents. Timestamps are ISO-8601 UTC strings.
+    - Authentication is a session cookie (`shoplite_session`), set by register and login.
+    - Check order: authentication (401), then request validation (400), then business rules (402/404/409).
+    - A path ID that is not a positive integer returns 404, the same as a missing resource.
+    - Unknown request fields are rejected with 400 VALIDATION_ERROR.
+    - Any unlisted path under `/api` returns 404 NOT_FOUND.
+servers:
+  - url: http://127.0.0.1:3001/api/v1
+    description: Local server (default SHOPLITE_HOST / SHOPLITE_PORT)
+tags:
+  - name: Health
+  - name: Auth
+  - name: Catalog
+  - name: Cart
+  - name: Checkout
+  - name: Orders
+
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Health check
+      operationId: getHealth
+      responses:
+        '200':
+          description: Server is up.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, enum: [ok] }
+
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: Register a customer and start a session
+      operationId: register
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterRequest' }
+      responses:
+        '201':
+          description: Customer created. Sets the session cookie.
+          headers:
+            Set-Cookie: { $ref: '#/components/headers/SessionCookie' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CustomerEnvelope' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '409':
+          description: Email already registered.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: { code: EMAIL_ALREADY_REGISTERED, message: An account with this email address already exists. } }
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Log in and start a session
+      description: Replaces any existing session. Unknown email and wrong password give the same 401.
+      operationId: login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        '200':
+          description: Logged in. Sets the session cookie.
+          headers:
+            Set-Cookie: { $ref: '#/components/headers/SessionCookie' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CustomerEnvelope' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401':
+          description: Invalid email or password.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: { code: UNAUTHENTICATED, message: Invalid email or password. } }
+
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: Log out
+      description: Deletes the session and clears the cookie. Any request body is ignored.
+      operationId: logout
+      security: [{ sessionCookie: [] }]
+      responses:
+        '204':
+          description: Logged out.
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /auth/me:
+    get:
+      tags: [Auth]
+      summary: Current customer
+      operationId: getMe
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200':
+          description: The authenticated customer.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CustomerEnvelope' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /products:
+    get:
+      tags: [Catalog]
+      summary: List available products
+      description: |
+        Returns only available products (product active and category active), ordered by product ID.
+        An unknown or inactive `categoryId` gives an empty list. Unknown query parameters are ignored;
+        a repeated parameter is a 400.
+      operationId: listProducts
+      parameters:
+        - name: search
+          in: query
+          required: false
+          description: Search text, 1-100 characters after trimming. Empty means no search.
+          schema: { type: string, maxLength: 100 }
+        - name: categoryId
+          in: query
+          required: false
+          description: Filter by category.
+          schema: { type: integer, minimum: 1 }
+      responses:
+        '200':
+          description: Matching products.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [products]
+                properties:
+                  products:
+                    type: array
+                    items: { $ref: '#/components/schemas/Product' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+
+  /products/{id}:
+    get:
+      tags: [Catalog]
+      summary: Get a product
+      operationId: getProduct
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      responses:
+        '200':
+          description: The product.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [product]
+                properties:
+                  product: { $ref: '#/components/schemas/Product' }
+        '404':
+          description: Non-existent or unavailable product, or malformed ID.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /categories:
+    get:
+      tags: [Catalog]
+      summary: List categories
+      description: Only active categories that contain at least one active product, ordered by ID.
+      operationId: listCategories
+      responses:
+        '200':
+          description: Categories.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [categories]
+                properties:
+                  categories:
+                    type: array
+                    items: { $ref: '#/components/schemas/Category' }
+
+  /cart:
+    get:
+      tags: [Cart]
+      summary: Get the current cart
+      description: Creates an empty OPEN cart if the customer has no current cart.
+      operationId: getCart
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Cart' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '409': { $ref: '#/components/responses/CheckoutInProgress' }
+
+  /cart/items:
+    post:
+      tags: [Cart]
+      summary: Add a product to the cart
+      description: |
+        Adds `quantity` to the existing line for the product, if any.
+        With a valid body the checks run in order: 409 CHECKOUT_IN_PROGRESS, 404 (missing or
+        unavailable product), then 400 if the resulting quantity would exceed 99.
+      operationId: addCartItem
+      security: [{ sessionCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AddCartItemRequest' }
+      responses:
+        '200': { $ref: '#/components/responses/Cart' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/CheckoutInProgress' }
+
+  /cart/items/{id}:
+    patch:
+      tags: [Cart]
+      summary: Set a cart item's quantity
+      description: |
+        `id` is the cart-item ID, scoped to the authenticated customer's cart.
+        The body is validated before the path ID.
+      operationId: setCartItemQuantity
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SetQuantityRequest' }
+      responses:
+        '200': { $ref: '#/components/responses/Cart' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/CheckoutInProgress' }
+    delete:
+      tags: [Cart]
+      summary: Remove a cart item
+      description: '`id` is the cart-item ID, scoped to the authenticated customer''s cart.'
+      operationId: removeCartItem
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      responses:
+        '200': { $ref: '#/components/responses/Cart' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/CheckoutInProgress' }
+
+  /checkout:
+    post:
+      tags: [Checkout]
+      summary: Check out the current cart
+      description: |
+        Charges the test card and creates a CONFIRMED order.
+        Test cards: `4111111111111111` (approved), `4000000000000002` (declined).
+        Any other card number is a 400. A customer with no current cart gets 409 CART_EMPTY.
+        While the cart holds an unavailable item the result is 409 PRODUCT_UNAVAILABLE.
+      operationId: checkout
+      security: [{ sessionCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CheckoutRequest' }
+      responses:
+        '201':
+          description: Order created.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [order]
+                properties:
+                  order: { $ref: '#/components/schemas/Order' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '402':
+          description: Payment declined (supported test card that is declined).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: { code: PAYMENT_DECLINED, message: The payment was declined. } }
+        '409':
+          description: |
+            Conflict. `code` is one of CHECKOUT_IN_PROGRESS, CART_EMPTY,
+            PRODUCT_UNAVAILABLE or INSUFFICIENT_STOCK.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: { code: INSUFFICIENT_STOCK, message: Requested quantity is not available. } }
+        '500':
+          description: Unexpected server error.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: { code: INTERNAL_ERROR, message: An unexpected error occurred. } }
+
+  /orders:
+    get:
+      tags: [Orders]
+      summary: List the customer's orders, newest first
+      operationId: listOrders
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200':
+          description: Order summaries.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [orders]
+                properties:
+                  orders:
+                    type: array
+                    items: { $ref: '#/components/schemas/OrderSummary' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /orders/{id}:
+    get:
+      tags: [Orders]
+      summary: Get one of the customer's orders
+      operationId: getOrder
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      responses:
+        '200':
+          description: The order.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [order]
+                properties:
+                  order: { $ref: '#/components/schemas/Order' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404':
+          description: Non-existent, another customer's order, or malformed ID.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: shoplite_session
+      description: HTTP-only, SameSite=Lax session cookie set by register and login.
+
+  headers:
+    SessionCookie:
+      description: '`shoplite_session=<token>; Path=/; HttpOnly; SameSite=Lax` (plus `Secure` when enabled).'
+      schema: { type: string }
+
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      description: Positive integer ID. Anything else returns 404.
+      schema: { type: integer, minimum: 1 }
+
+  responses:
+    Cart:
+      description: The updated cart.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [cart]
+            properties:
+              cart: { $ref: '#/components/schemas/Cart' }
+    ValidationError:
+      description: 'Invalid request. The message has the form `field: message`.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { error: { code: VALIDATION_ERROR, message: 'quantity: Quantity must be a whole number from 1 to 99.' } }
+    Unauthenticated:
+      description: No valid session.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { error: { code: UNAUTHENTICATED, message: Authentication required. } }
+    NotFound:
+      description: Resource not found (or malformed ID).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { error: { code: NOT_FOUND, message: Resource not found. } }
+    CheckoutInProgress:
+      description: The cart is being checked out.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { error: { code: CHECKOUT_IN_PROGRESS, message: This cart is being checked out and cannot be changed right now. } }
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              enum:
+                - VALIDATION_ERROR
+                - UNAUTHENTICATED
+                - NOT_FOUND
+                - EMAIL_ALREADY_REGISTERED
+                - CART_EMPTY
+                - CHECKOUT_IN_PROGRESS
+                - INSUFFICIENT_STOCK
+                - PRODUCT_UNAVAILABLE
+                - PAYMENT_DECLINED
+                - INTERNAL_ERROR
+            message: { type: string }
+
+    RegisterRequest:
+      type: object
+      additionalProperties: false
+      required: [firstName, lastName, email, password]
+      properties:
+        firstName: { type: string, minLength: 1, maxLength: 50, description: Trimmed before validation. }
+        lastName: { type: string, minLength: 1, maxLength: 50, description: Trimmed before validation. }
+        email: { type: string, format: email, maxLength: 254, description: Trimmed; uniqueness is case-insensitive. }
+        password: { type: string, minLength: 8, description: Used exactly as sent. }
+
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email: { type: string, format: email, maxLength: 254 }
+        password: { type: string, minLength: 1 }
+
+    AddCartItemRequest:
+      type: object
+      additionalProperties: false
+      required: [productId, quantity]
+      properties:
+        productId: { type: integer, minimum: 1 }
+        quantity: { type: integer, minimum: 1, maximum: 99 }
+
+    SetQuantityRequest:
+      type: object
+      additionalProperties: false
+      required: [quantity]
+      properties:
+        quantity: { type: integer, minimum: 1, maximum: 99 }
+
+    CheckoutRequest:
+      type: object
+      additionalProperties: false
+      required: [fullName, address, city, postalCode, country, cardNumber]
+      properties:
+        fullName: { type: string, minLength: 1, maxLength: 100 }
+        address: { type: string, minLength: 1, maxLength: 200 }
+        city: { type: string, minLength: 1, maxLength: 100 }
+        postalCode:
+          type: string
+          minLength: 2
+          maxLength: 16
+          pattern: '^[A-Za-z0-9 -]+$'
+        country:
+          type: string
+          enum: [AU, CA, DE, ES, FR, GB, IE, IT, NL, US]
+        cardNumber:
+          type: string
+          description: Digits only, no spaces. Must be a predefined test card.
+          enum: ['4111111111111111', '4000000000000002']
+
+    Customer:
+      type: object
+      required: [id, email, firstName, lastName]
+      properties:
+        id: { type: integer, example: 1 }
+        email: { type: string, format: email, example: alice@shoplite.test }
+        firstName: { type: string, example: Alice }
+        lastName: { type: string, example: Anders }
+
+    CustomerEnvelope:
+      type: object
+      required: [customer]
+      properties:
+        customer: { $ref: '#/components/schemas/Customer' }
+
+    Category:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: integer, example: 1 }
+        name: { type: string, example: Electronics }
+
+    Product:
+      type: object
+      required: [id, categoryId, categoryName, name, description, priceCents, stock]
+      properties:
+        id: { type: integer, example: 1 }
+        categoryId: { type: integer, example: 1 }
+        categoryName: { type: string, example: Electronics }
+        name: { type: string, example: Wireless Mouse }
+        description: { type: string }
+        priceCents: { type: integer, example: 2499 }
+        stock: { type: integer, minimum: 0, example: 50 }
+
+    CartItem:
+      type: object
+      required: [id, productId, productName, unitPriceCents, quantity, lineTotalCents, available, stock]
+      properties:
+        id: { type: integer, description: Cart-item ID used by PATCH and DELETE., example: 1 }
+        productId: { type: integer, example: 1 }
+        productName: { type: string, example: Wireless Mouse }
+        unitPriceCents: { type: integer, example: 2499 }
+        quantity: { type: integer, minimum: 1, maximum: 99, example: 3 }
+        lineTotalCents: { type: integer, example: 7497 }
+        available:
+          type: boolean
+          description: Product active and category active. Checkout is rejected while any item is unavailable.
+        stock: { type: integer, minimum: 0, example: 50 }
+
+    Cart:
+      type: object
+      required: [id, items, itemCount, totalCents]
+      properties:
+        id: { type: integer, example: 2 }
+        items:
+          type: array
+          description: Ordered by cart-item ID.
+          items: { $ref: '#/components/schemas/CartItem' }
+        itemCount: { type: integer, description: Sum of item quantities., example: 3 }
+        totalCents:
+          type: integer
+          description: Sum of line totals over all items, including unavailable ones.
+          example: 7497
+
+    OrderStatus:
+      type: string
+      enum: [PENDING, CONFIRMED, CANCELLED]
+      description: New orders are CONFIRMED. The other values are not produced by any customer flow.
+
+    OrderSummary:
+      type: object
+      required: [id, orderNumber, status, totalCents, itemCount, createdAt]
+      properties:
+        id: { type: integer, example: 1 }
+        orderNumber: { type: string, example: SL-000001 }
+        status: { $ref: '#/components/schemas/OrderStatus' }
+        totalCents: { type: integer, example: 5649 }
+        itemCount: { type: integer, example: 3 }
+        createdAt: { type: string, format: date-time, example: '2026-01-02T10:00:00.000Z' }
+
+    ShippingAddress:
+      type: object
+      required: [fullName, address, city, postalCode, country]
+      properties:
+        fullName: { type: string }
+        address: { type: string }
+        city: { type: string }
+        postalCode: { type: string }
+        country: { type: string, example: GB }
+
+    OrderItem:
+      type: object
+      required: [id, productId, productName, unitPriceCents, quantity, lineTotalCents]
+      properties:
+        id: { type: integer, example: 1 }
+        productId: { type: integer, example: 5 }
+        productName: { type: string, example: Ceramic Coffee Mug }
+        unitPriceCents: { type: integer, example: 1250 }
+        quantity: { type: integer, example: 2 }
+        lineTotalCents: { type: integer, example: 2500 }
+
+    Order:
+      type: object
+      required: [id, orderNumber, status, totalCents, createdAt, shipping, cardLast4, items]
+      properties:
+        id: { type: integer, example: 1 }
+        orderNumber: { type: string, example: SL-000001 }
+        status: { $ref: '#/components/schemas/OrderStatus' }
+        totalCents: { type: integer, example: 5649 }
+        createdAt: { type: string, format: date-time, example: '2026-01-02T10:00:00.000Z' }
+        shipping: { $ref: '#/components/schemas/ShippingAddress' }
+        cardLast4: { type: string, example: '1111' }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/OrderItem' }
