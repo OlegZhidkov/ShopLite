@@ -68,7 +68,21 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/CustomerEnvelope' }
-        '400': { $ref: '#/components/responses/ValidationError' }
+        '400':
+          description: 'Invalid request. Only the first invalid field is reported, as `field: message`.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              examples:
+                firstName:
+                  summary: First name missing
+                  value: { error: { code: VALIDATION_ERROR, message: 'firstName: First name is required.' } }
+                email:
+                  summary: Invalid email
+                  value: { error: { code: VALIDATION_ERROR, message: 'email: Enter a valid email address.' } }
+                password:
+                  summary: Password too short
+                  value: { error: { code: VALIDATION_ERROR, message: 'password: Password must be at least 8 characters.' } }
         '409':
           description: Email already registered.
           content:
@@ -96,7 +110,18 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/CustomerEnvelope' }
-        '400': { $ref: '#/components/responses/ValidationError' }
+        '400':
+          description: 'Invalid request. Only the first invalid field is reported, as `field: message`.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              examples:
+                email:
+                  summary: Invalid email
+                  value: { error: { code: VALIDATION_ERROR, message: 'email: Enter a valid email address.' } }
+                password:
+                  summary: Password missing
+                  value: { error: { code: VALIDATION_ERROR, message: 'password: Password is required.' } }
         '401':
           description: Invalid email or password.
           content:
@@ -163,7 +188,21 @@ paths:
                   products:
                     type: array
                     items: { $ref: '#/components/schemas/Product' }
-        '400': { $ref: '#/components/responses/ValidationError' }
+        '400':
+          description: Invalid query parameter. `search` is checked before `categoryId`.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              examples:
+                search:
+                  summary: Search too long
+                  value: { error: { code: VALIDATION_ERROR, message: 'search: Search must be at most 100 characters.' } }
+                categoryId:
+                  summary: Invalid category
+                  value: { error: { code: VALIDATION_ERROR, message: 'categoryId: Category must be a positive whole number.' } }
+                repeated:
+                  summary: Parameter given twice
+                  value: { error: { code: VALIDATION_ERROR, message: 'search: Search must be given only once.' } }
 
   /products/{id}:
     get:
@@ -238,9 +277,28 @@ paths:
             schema: { $ref: '#/components/schemas/AddCartItemRequest' }
       responses:
         '200': { $ref: '#/components/responses/Cart' }
-        '400': { $ref: '#/components/responses/ValidationError' }
+        '400':
+          description: 'Invalid request. Only the first invalid field is reported, as `field: message`.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              examples:
+                productId:
+                  summary: Invalid product ID
+                  value: { error: { code: VALIDATION_ERROR, message: 'productId: Product ID must be a positive whole number.' } }
+                quantity:
+                  summary: Quantity out of range
+                  value: { error: { code: VALIDATION_ERROR, message: 'quantity: Quantity must be a whole number from 1 to 99.' } }
+                resulting:
+                  summary: Cart quantity would exceed 99
+                  value: { error: { code: VALIDATION_ERROR, message: 'quantity: The resulting quantity would exceed 99.' } }
         '401': { $ref: '#/components/responses/Unauthenticated' }
-        '404': { $ref: '#/components/responses/NotFound' }
+        '404':
+          description: The product does not exist or is unavailable.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: { code: NOT_FOUND, message: Resource not found. } }
         '409': { $ref: '#/components/responses/CheckoutInProgress' }
 
   /cart/items/{id}:
@@ -261,9 +319,22 @@ paths:
             schema: { $ref: '#/components/schemas/SetQuantityRequest' }
       responses:
         '200': { $ref: '#/components/responses/Cart' }
-        '400': { $ref: '#/components/responses/ValidationError' }
+        '400':
+          description: 'Invalid request. Only the first invalid field is reported, as `field: message`.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              examples:
+                quantity:
+                  summary: Quantity out of range
+                  value: { error: { code: VALIDATION_ERROR, message: 'quantity: Quantity must be a whole number from 1 to 99.' } }
         '401': { $ref: '#/components/responses/Unauthenticated' }
-        '404': { $ref: '#/components/responses/NotFound' }
+        '404':
+          description: The cart item is not in your cart, or the ID is malformed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: { code: NOT_FOUND, message: Resource not found. } }
         '409': { $ref: '#/components/responses/CheckoutInProgress' }
     delete:
       tags: [Cart]
@@ -276,7 +347,12 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/Cart' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
-        '404': { $ref: '#/components/responses/NotFound' }
+        '404':
+          description: The cart item is not in your cart, or the ID is malformed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: { code: NOT_FOUND, message: Resource not found. } }
         '409': { $ref: '#/components/responses/CheckoutInProgress' }
 
   /checkout:
@@ -305,7 +381,24 @@ paths:
                 required: [order]
                 properties:
                   order: { $ref: '#/components/schemas/Order' }
-        '400': { $ref: '#/components/responses/ValidationError' }
+        '400':
+          description: 'Invalid request. Only the first invalid field is reported, as `field: message`.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              examples:
+                fullName:
+                  summary: Name missing
+                  value: { error: { code: VALIDATION_ERROR, message: 'fullName: Full name is required.' } }
+                postalCode:
+                  summary: Bad postal code
+                  value: { error: { code: VALIDATION_ERROR, message: 'postalCode: Postal code must be 2 to 16 characters.' } }
+                country:
+                  summary: Country not approved
+                  value: { error: { code: VALIDATION_ERROR, message: 'country: Select a country from the list.' } }
+                cardNumber:
+                  summary: Unsupported card
+                  value: { error: { code: VALIDATION_ERROR, message: 'cardNumber: This card number is not supported.' } }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '402':
           description: Payment declined (supported test card that is declined).
@@ -316,13 +409,32 @@ paths:
         '409':
           description: |
             Conflict. `code` is one of CHECKOUT_IN_PROGRESS, CART_EMPTY,
-            PRODUCT_UNAVAILABLE or INSUFFICIENT_STOCK.
+            PRODUCT_UNAVAILABLE or INSUFFICIENT_STOCK. PRODUCT_UNAVAILABLE and
+            INSUFFICIENT_STOCK can also be found after payment succeeds; the cart is then
+            returned to OPEN, no order is created, and no stock changes.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
-              example: { error: { code: INSUFFICIENT_STOCK, message: Requested quantity is not available. } }
+              examples:
+                checkoutInProgress:
+                  summary: Another checkout of this cart is running
+                  value: { error: { code: CHECKOUT_IN_PROGRESS, message: This cart is being checked out and cannot be changed right now. } }
+                cartEmpty:
+                  summary: No current cart, or no items
+                  value: { error: { code: CART_EMPTY, message: Your cart is empty. } }
+                productUnavailable:
+                  summary: An item is no longer available
+                  value: { error: { code: PRODUCT_UNAVAILABLE, message: One or more products in your cart are no longer available. } }
+                insufficientStock:
+                  summary: Not enough stock
+                  value: { error: { code: INSUFFICIENT_STOCK, message: Requested quantity is not available. } }
         '500':
-          description: Unexpected server error.
+          description: |
+            Unexpected error: the payment provider failed, the order could not be saved, or
+            the cart could not be released. No order is created and stock is unchanged.
+            The cart returns to OPEN, except when releasing it also fails: it then stays
+            in checkout (and further cart requests get 409 CHECKOUT_IN_PROGRESS) until the
+            server restarts. Retrying is safe: no real charge is made.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -404,24 +516,12 @@ components:
             required: [cart]
             properties:
               cart: { $ref: '#/components/schemas/Cart' }
-    ValidationError:
-      description: 'Invalid request. The message has the form `field: message`.'
-      content:
-        application/json:
-          schema: { $ref: '#/components/schemas/Error' }
-          example: { error: { code: VALIDATION_ERROR, message: 'quantity: Quantity must be a whole number from 1 to 99.' } }
     Unauthenticated:
       description: No valid session.
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
           example: { error: { code: UNAUTHENTICATED, message: Authentication required. } }
-    NotFound:
-      description: Resource not found (or malformed ID).
-      content:
-        application/json:
-          schema: { $ref: '#/components/schemas/Error' }
-          example: { error: { code: NOT_FOUND, message: Resource not found. } }
     CheckoutInProgress:
       description: The cart is being checked out.
       content:
