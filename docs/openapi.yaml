@@ -19,11 +19,17 @@ servers:
     description: Local server (default SHOPLITE_HOST / SHOPLITE_PORT)
 tags:
   - name: Health
+    description: Liveness check.
   - name: Auth
+    description: Registration, login, logout and the current customer.
   - name: Catalog
+    description: Public product and category listings.
   - name: Cart
+    description: The authenticated customer's cart.
   - name: Checkout
+    description: Paying for the current cart.
   - name: Orders
+    description: The authenticated customer's order history.
 
 paths:
   /health:
@@ -31,6 +37,7 @@ paths:
       tags: [Health]
       summary: Health check
       operationId: getHealth
+      security: []
       responses:
         '200':
           description: Server is up.
@@ -47,6 +54,7 @@ paths:
       tags: [Auth]
       summary: Register a customer and start a session
       operationId: register
+      security: []
       requestBody:
         required: true
         content:
@@ -74,6 +82,7 @@ paths:
       summary: Log in and start a session
       description: Replaces any existing session. Unknown email and wrong password give the same 401.
       operationId: login
+      security: []
       requestBody:
         required: true
         content:
@@ -130,6 +139,7 @@ paths:
         An unknown or inactive `categoryId` gives an empty list. Unknown query parameters are ignored;
         a repeated parameter is a 400.
       operationId: listProducts
+      security: []
       parameters:
         - name: search
           in: query
@@ -160,6 +170,7 @@ paths:
       tags: [Catalog]
       summary: Get a product
       operationId: getProduct
+      security: []
       parameters:
         - { $ref: '#/components/parameters/Id' }
       responses:
@@ -184,6 +195,7 @@ paths:
       summary: List categories
       description: Only active categories that contain at least one active product, ordered by ID.
       operationId: listCategories
+      security: []
       responses:
         '200':
           description: Categories.
